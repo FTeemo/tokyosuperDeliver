@@ -1,0 +1,65 @@
+import fastify from 'fastify';
+import { Server } from 'http';
+import mongoose from 'mongoose';
+import riderRoutes from './routes/riderRoutes';
+import trackingRoutes from './routes/trackingRoutes';
+import testRoutes from './testRoutes';
+import { setupWebSocketServer } from './websocket/websocketServer';
+import dotenv from 'dotenv';
+
+// 加载环境变量
+dotenv.config();
+
+const app = fastify({ logger: true });
+const server: Server = app.server;
+
+// 设置WebSocket服务器
+const websocketService = setupWebSocketServer(server);
+
+// MongoDB连接
+const mongoUri = process.env.MONGODB_URI!;
+mongoose.set('strictQuery', false); // 可选，避免警告
+
+// 启动函数
+const start = async () => {
+  const port = parseInt(process.env.PORT || '3000');
+
+  try {
+    // 连接MongoDB
+    await mongoose.connect(mongoUri);
+    console.log('MongoDB连接成功');
+
+    // 注册路由
+    app.register(riderRoutes);
+    app.register(trackingRoutes);
+    app.register(testRoutes);
+
+    // 基础路由
+    app.get('/', async (request, reply) => {
+      return { message: 'Driver Location Backend Service' };
+    });
+
+    // 启动Fastify服务
+    await app.listen({ port, host: '0.0.0.0' });
+    console.log(`服务已启动，端口: ${port}`);
+  } catch (err) {
+    app.log.error(err);
+    process.exit(1);
+  }
+};
+
+// 导出WebSocket服务，供其他模块使用
+export { websocketService };
+
+// 处理未捕获异常
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled Rejection:', err);
+  process.exit(1);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception:', err);
+  process.exit(1);
+});
+
+start();
