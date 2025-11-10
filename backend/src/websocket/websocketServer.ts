@@ -1,6 +1,7 @@
 import { Server as HttpServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyToken } from '../utils/jwt';
+import Rider from '../models/Rider';
 
 // 存储客户端连接的映射
 // key: uuid, value: WebSocket连接集合
@@ -13,6 +14,9 @@ const riderOrders = new Map<string, Set<string>>();
 // 存储认证后的WebSocket连接及其对应的骑手ID
 // key: WebSocket连接, value: 骑手ID
 const authenticatedConnections = new Map<WebSocket, string>();
+
+// 存储未认证的WebSocket连接
+const unauthenticatedConnections = new Set<WebSocket>();
 
 interface LocationUpdateMessage {
   type: 'locationUpdate';
@@ -59,6 +63,7 @@ export function setupWebSocketServer(server: HttpServer) {
     ws.on('message', (data) => {
       try {
         const message = JSON.parse(data.toString());
+        console.log(message)
         
         switch (message.type) {
           case 'auth':
@@ -113,6 +118,7 @@ export function setupWebSocketServer(server: HttpServer) {
     
     // 记录认证后的连接
     authenticatedConnections.set(ws, decoded.riderId);
+    unauthenticatedConnections.delete(ws);
     
     ws.send(JSON.stringify({ 
       type: 'authSuccess', 
@@ -122,11 +128,11 @@ export function setupWebSocketServer(server: HttpServer) {
   
   // 处理订阅消息
   function handleSubscribe(ws: WebSocket, message: SubscriptionMessage) {
-    // 检查连接是否已认证
-    if (!authenticatedConnections.has(ws)) {
+    // 检查连接是否有效（已认证或未认证连接都可以）
+    if (!authenticatedConnections.has(ws) && !unauthenticatedConnections.has(ws)) {
       ws.send(JSON.stringify({ 
         type: 'error', 
-        message: '请先进行认证' 
+        message: '连接无效' 
       }));
       return;
     }
@@ -152,11 +158,11 @@ export function setupWebSocketServer(server: HttpServer) {
   
   // 处理取消订阅消息
   function handleUnsubscribe(ws: WebSocket, message: UnsubscribeMessage) {
-    // 检查连接是否已认证
-    if (!authenticatedConnections.has(ws)) {
+    // 检查连接是否有效（已认证或未认证连接都可以）
+    if (!authenticatedConnections.has(ws) && !unauthenticatedConnections.has(ws)) {
       ws.send(JSON.stringify({ 
         type: 'error', 
-        message: '请先进行认证' 
+        message: '连接无效' 
       }));
       return;
     }
@@ -183,8 +189,30 @@ export function setupWebSocketServer(server: HttpServer) {
   }
   
   // 处理骑手位置更新消息
-  function handleRiderLocationUpdate(message: RiderLocationUpdateMessage) {
+  async function handleRiderLocationUpdate(message: RiderLocationUpdateMessage) {
     const { riderId, latitude, longitude } = message;
+    console.log(riderId, latitude, longitude);
+    
+    try {
+      // 更新数据库中的骑手位置
+      const result = await Rider.updateOne(
+        { riderId: riderId },
+        { 
+          $set: { 
+            "currentLocation.coordinates": [longitude, latitude],
+            "currentLocation.type": "Point"
+          } 
+        }
+      );
+      
+      if (result.modifiedCount > 0) {
+        console.log(`骑手 ${riderId} 的位置已更新到数据库: [${longitude}, ${latitude}]`);
+      } else {
+        console.log(`未找到骑手 ${riderId} 或位置未发生变化`);
+      }
+    } catch (error) {
+      console.error(`更新骑手 ${riderId} 位置到数据库时出错:`, error);
+    }
     
     // 触发位置更新推送
     onRiderLocationUpdate(riderId, latitude, longitude);
@@ -196,6 +224,7 @@ export function setupWebSocketServer(server: HttpServer) {
     
     // 清理认证信息
     authenticatedConnections.delete(ws);
+    unauthenticatedConnections.delete(ws);
     
     // 从所有订阅列表中移除该连接
     locationSubscribers.forEach((subscribers, uuid) => {

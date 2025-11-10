@@ -1,4 +1,5 @@
 import fastify from 'fastify';
+import fastifyCors from '@fastify/cors';
 import { Server } from 'http';
 import mongoose from 'mongoose';
 import riderRoutes from './routes/riderRoutes';
@@ -11,6 +12,15 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const app = fastify({ logger: true });
+
+// 注册CORS插件
+app.register(fastifyCors, {
+  origin: true,
+  methods: ['GET', 'PUT', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  credentials: true
+});
+
 const server: Server = app.server;
 
 // 设置WebSocket服务器

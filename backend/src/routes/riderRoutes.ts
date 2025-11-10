@@ -124,12 +124,24 @@ async function riderRoutes(fastify: FastifyInstance) {
   // B5. 获取待取餐订单（添加token验证）
   fastify.get('/api/v1/rider/orders/available', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
     try {
-      const orders = await OrderTracking.find({ 
-        isKitchenCompleted: true, 
-        riderId: null 
-      }).select('uuid orderId recipientAddress itemsSummary orderTotal');
+      const tokenRiderId = (request as any).riderId;
       
-      return orders;
+      // 获取待接单的订单（已出餐但未被接单）
+      const pendingOrders = await OrderTracking.find({ 
+        isKitchenCompleted: true,
+        riderId: null
+      }).select('uuid orderId recipientAddress itemsSummary orderTotal status');
+      
+      // 获取该骑手已接单但未完成的订单（配送中）
+      const riderOrders = await OrderTracking.find({ 
+        riderId: tokenRiderId,
+        status: { $in: ['Delivering'] } // 只显示配送中的订单，已完成的不显示
+      }).select('uuid orderId recipientAddress itemsSummary orderTotal status');
+      
+      // 合并两种订单
+      const allOrders = [...pendingOrders, ...riderOrders];
+      
+      return allOrders;
     } catch (error) {
       console.error('获取待取餐订单错误:', error);
       return reply.status(500).send({ error: '获取订单失败' });
@@ -168,6 +180,32 @@ async function riderRoutes(fastify: FastifyInstance) {
     } catch (error) {
       console.error('骑手接单错误:', error);
       return reply.status(500).send({ error: '接单失败' });
+    }
+  });
+  
+  // 新增：标记订单为已送达
+  fastify.post<{ Body: { uuid: string } }>('/api/v1/rider/order/deliver', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
+    try {
+      const { uuid } = request.body;
+      const tokenRiderId = (request as any).riderId;
+      
+      // 更新订单状态为已送达
+      const order = await OrderTracking.findOneAndUpdate(
+        { uuid, riderId: tokenRiderId },
+        { 
+          status: 'Delivered'
+        },
+        { new: true }
+      );
+      
+      if (!order) {
+        return reply.status(404).send({ error: '订单未找到或无权限操作' });
+      }
+      
+      return { message: '订单已标记为送达', order };
+    } catch (error) {
+      console.error('标记订单送达错误:', error);
+      return reply.status(500).send({ error: '操作失败' });
     }
   });
 }
