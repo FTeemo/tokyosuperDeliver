@@ -22,8 +22,9 @@ function isValidUUID(uuid) {
   return uuid && uuidRegex.test(uuid);
 }
 
-// 获取订单UUID
+// 获取订单UUID和API密钥
 const uuid = getQueryParam('uuid');
+const apiKey = getQueryParam('api_key');
 
 // 如果没有UUID或UUID格式不正确，显示错误信息
 if (!uuid || !isValidUUID(uuid)) {
@@ -61,11 +62,22 @@ function connectWebSocket() {
     ws.onopen = function() {
       console.log('WebSocket连接已建立');
       
-      // 发送认证消息
-      const authMessage = {
-        type: 'auth',
-        token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyaWRlcklkIjoiS0lUQ0hFTl9SSURFUl8wMDEiLCJpYXQiOjE3NjI2Nzg2OTMsImV4cCI6MTc2Mjc2NTA5M30.wL2P6M3-r5FedETXkSRJJkXWPms7zX0pI7Savjzx7h8"
-      };
+      // 根据是否提供API密钥决定使用哪种认证方式
+      let authMessage;
+      if (apiKey) {
+        // 使用API密钥认证
+        authMessage = {
+          type: 'auth',
+          apiKey: apiKey
+        };
+      } else {
+        // 使用JWT token认证（向后兼容）
+        authMessage = {
+          type: 'auth',
+          token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyaWRlcklkIjoiS0lUQ0hFTl9SSURFUl8wMDEiLCJpYXQiOjE3NjI2Nzg2OTMsImV4cCI6MTc2Mjc2NTA5M30.wL2P6M3-r5FedETXkSRJJkXWPms7zX0pI7Savjzx7h8"
+        };
+      }
+      
       ws.send(JSON.stringify(authMessage));
     };
     

@@ -7,6 +7,7 @@
 - 实时显示骑手位置
 - 显示订单基本信息
 - 响应式设计，适合在iframe中嵌入
+- 支持多种认证方式（API密钥或JWT令牌）
 
 ## 技术栈
 
@@ -44,7 +45,7 @@ npm run build
 
 ```html
 <iframe 
-  src="http://your-domain.com/embed-map-page/?uuid=订单UUID" 
+  src="http://your-domain.com/embed-map-page/?uuid=订单UUID&api_key=API密钥" 
   width="100%" 
   height="400px" 
   frameborder="0">
@@ -54,12 +55,17 @@ npm run build
 ### 参数说明
 
 - `uuid` (必需): 订单跟踪ID，用于获取订单信息和订阅位置更新
+- `api_key` (可选): API密钥，用于认证WebSocket连接（推荐方式）
+- `token` (可选): 访问令牌，用于认证WebSocket连接（向后兼容）
+
+注：如果同时提供了`api_key`和`token`参数，系统会优先使用`api_key`进行认证。
 
 ## 注意事项
 
 1. 确保后端WebSocket服务正常运行
 2. 确保网络环境可以访问地图服务
 3. 在生产环境中，需要配置正确的域名和HTTPS
+4. API密钥需要由后端生成并安全传递给前端
 
 ## 自定义配置
 
