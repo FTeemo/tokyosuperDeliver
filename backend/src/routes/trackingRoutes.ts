@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import OrderTracking, { IOrderTracking } from '../models/OrderTracking';
+import { websocketService } from '../index';
 import Rider, { IRider } from '../models/Rider';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -63,6 +64,12 @@ async function trackingRoutes(fastify: FastifyInstance) {
         return reply.status(404).send({ error: '订单未找到' });
       }
       
+      // 通过WebSocket通知骑手端有新可接订单
+      try {
+        websocketService.notifyKitchenComplete(order);
+      } catch (e) {
+        request.log.warn('WebSocket通知失败');
+      }
       return { message: '厨房完成状态更新成功' };
     } catch (error) {
       console.error('更新厨房完成状态错误:', error);

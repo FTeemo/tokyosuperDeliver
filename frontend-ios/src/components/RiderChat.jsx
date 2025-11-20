@@ -1,0 +1,151 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Button, Toast, Input } from 'antd-mobile';
+import { SendOutline } from 'antd-mobile-icons';
+
+const RiderChat = ({ order, riderId, ws, isConnected, onBack }) => {
+  const [chatMessages, setChatMessages] = useState([]);
+  const [newMessage, setNewMessage] = useState('');
+  const [chatHistoryLoaded, setChatHistoryLoaded] = useState(false);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  const messagesEndRef = useRef(null);
+
+  // 监听WebSocket消息
+  useEffect(() => {
+    if (!ws) return;
+
+    const handleMessage = (event) => {
+      const message = JSON.parse(event.data);
+      
+      switch (message.type) {
+        case 'chatMessage':
+          setChatMessages(prev => [...prev, {
+            id: Date.now(),
+            sender: message.sender || 'customer',
+            message: message.message,
+            timestamp: message.timestamp
+          }]);
+          break;
+          
+        case 'chatHistory':
+          // 收到聊天历史记录
+          setChatMessages(message.messages.map(msg => ({
+            id: msg._id,
+            ...msg
+          })));
+          setChatHistoryLoaded(true);
+          break;
+          
+        case 'messageSent':
+          // 消息发送成功
+          setNewMessage('');
+          break;
+          
+        default:
+          break;
+      }
+    };
+
+    ws.addEventListener('message', handleMessage);
+    
+    if (order && order.uuid && isConnected) {
+      ws.send(JSON.stringify({ type: 'fetchChatHistory', orderId: order.uuid }));
+    }
+
+    return () => {
+      ws.removeEventListener('message', handleMessage);
+    };
+  }, [ws, order, isConnected]);
+
+  // 滚动到最新消息
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [chatMessages]);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const handler = () => {
+      const offset = (window.innerHeight - vv.height - vv.offsetTop);
+      setKeyboardOffset(offset > 0 ? offset : 0);
+    };
+    vv.addEventListener('resize', handler);
+    vv.addEventListener('scroll', handler);
+    handler();
+    return () => {
+      vv.removeEventListener('resize', handler);
+      vv.removeEventListener('scroll', handler);
+    };
+  }, []);
+
+  // 发送聊天消息
+  const sendChatMessage = () => {
+    if (!newMessage.trim()) return;
+    
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const message = {
+        type: 'chatMessage',
+        orderId: order.uuid,
+        message: newMessage,
+        timestamp: Date.now()
+      };
+      setChatMessages(prev => [...prev, {
+        id: message.timestamp,
+        sender: 'rider',
+        message: newMessage,
+        timestamp: message.timestamp
+      }]);
+      ws.send(JSON.stringify(message));
+    } else {
+      Toast.show({ content: '连接未建立', position: 'top' });
+    }
+  };
+
+  // 处理回车键发送消息
+  const handleKeyPress = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendChatMessage();
+    }
+  };
+
+
+  return (
+    <div className="chat-container">
+      <div className="chat-messages">
+        {!chatHistoryLoaded ? (
+          <div className="chat-empty">加载聊天记录...</div>
+        ) : chatMessages.length === 0 ? (
+          <div className="chat-empty">暂无聊天记录</div>
+        ) : (
+          chatMessages.map((msg) => (
+            <div
+              key={msg.id}
+              className={msg.sender === 'rider' ? 'chat-row chat-row-right' : 'chat-row chat-row-left'}
+            >
+              <div className={msg.sender === 'rider' ? 'chat-bubble chat-bubble-right' : 'chat-bubble chat-bubble-left'}>
+                <div className="chat-text">{msg.message}</div>
+                <div className="chat-time">{new Date(msg.timestamp).toLocaleTimeString()}</div>
+              </div>
+            </div>
+          ))
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div className="chat-input-bar" style={{ position: 'sticky', bottom: 0, transform: keyboardOffset ? `translateY(-${keyboardOffset}px)` : 'none' }}>
+        <Input
+          placeholder="输入消息..."
+          value={newMessage}
+          onChange={setNewMessage}
+          onKeyPress={handleKeyPress}
+          style={{ flex: 1 }}
+        />
+        <Button color="primary" onClick={sendChatMessage} disabled={!isConnected || !newMessage.trim()}>
+          <SendOutline />
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+export default RiderChat;

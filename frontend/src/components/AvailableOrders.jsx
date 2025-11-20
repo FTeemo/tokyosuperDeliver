@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { List, Card, Button, Toast, PullToRefresh, DotLoading } from 'antd-mobile';
 import apiService from '../services/api';
 
-const AvailableOrders = ({ riderId, onOrderSelect, isConnected, sendLocationUpdate }) => {
+const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendLocationUpdate, ws }) => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [locationLoading, setLocationLoading] = useState(false);
@@ -95,6 +95,24 @@ const AvailableOrders = ({ riderId, onOrderSelect, isConnected, sendLocationUpda
     };
   }, [isConnected]); // ← 当连接状态变化或刷新时会重新启动
 
+  // ✅ 监听服务端订单通知（厨房完成、状态变更）
+  useEffect(() => {
+    if (!ws) return;
+    const handler = (event) => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'orderAvailable' || msg.type === 'orderStatusUpdate') {
+          fetchAvailableOrders();
+          if (msg.type === 'orderAvailable') {
+            Toast.show({ content: `新订单可接：${msg.order.orderId}`, position: 'top' });
+          }
+        }
+      } catch {}
+    };
+    ws.addEventListener('message', handler);
+    return () => ws.removeEventListener('message', handler);
+  }, [ws]);
+
   // ✅ 手动上报按钮
   const handleSendLocation = async () => {
     if (!isConnected) {
@@ -149,10 +167,13 @@ const AvailableOrders = ({ riderId, onOrderSelect, isConnected, sendLocationUpda
 
   return (
     <div className="orders-container">
-      <div style={{ padding: '12px', backgroundColor: 'white', marginBottom: '12px', borderRadius: '8px' }}>
+      <div style={{ padding: '12px', backgroundColor: 'white', marginBottom: '12px', borderRadius: '12px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
           <div>
             <div>位置服务: {isConnected ? '已连接' : '未连接'}</div>
+            <div style={{ fontSize: '12px', color: '#666' }}>
+              配送员: {riderName || riderId}
+            </div>
             <div style={{ fontSize: '12px', color: '#666' }}>
               状态: {isConnected ? 
                 <span style={{ color: '#2db7f5' }}>持续上报中</span> : 
@@ -250,6 +271,8 @@ const AvailableOrders = ({ riderId, onOrderSelect, isConnected, sendLocationUpda
               <Card 
                 key={order.uuid} 
                 className="order-card"
+                onClick={() => onOrderSelect(order)}
+                clickable
               >
                 <div className="order-header">
                   <div>
@@ -282,11 +305,10 @@ const AvailableOrders = ({ riderId, onOrderSelect, isConnected, sendLocationUpda
                 <div className="order-actions">
                   <Button 
                     block 
-                    color="success" 
+                    color="primary" 
                     size="small"
-                    onClick={() => onOrderSelect(order)}
                   >
-                    标记为已送达
+                    点击与客户聊天
                   </Button>
                 </div>
               </Card>

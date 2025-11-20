@@ -2,15 +2,20 @@ import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import { Toast, NavBar, Button, ConfigProvider, Modal } from 'antd-mobile';
 import zhCN from 'antd-mobile/es/locales/zh-CN';
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import RiderLogin from './components/RiderLogin';
 import AvailableOrders from './components/AvailableOrders';
 import OrderDetail from './components/OrderDetail';
+import RiderLocation from './components/RiderLocation';
+import RiderChat from './components/RiderChat';
 import apiService from './services/api';
 
 function App() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [rider, setRider] = useState(null);
   const [selectedOrder, setSelectedOrder] = useState(null);
-  const [activeView, setActiveView] = useState('login'); // 'login', 'orders', 'orderDetail'
+  const [activeView, setActiveView] = useState('login'); // 'login', 'orders', 'orderDetail', 'location', 'chat'
   const [ws, setWs] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const wsRef = useRef(null);
@@ -22,7 +27,7 @@ function App() {
     
     if (savedRider && savedToken) {
       setRider(JSON.parse(savedRider));
-      setActiveView('orders');
+      navigate('/orders', { replace: true });
     }
   }, []);
 
@@ -112,16 +117,14 @@ function App() {
     setRider(riderData);
     localStorage.setItem('rider', JSON.stringify(riderData));
     localStorage.setItem('token', token);
-    setActiveView('orders');
     Toast.show({ content: '登录成功', position: 'top' });
+    navigate('/orders', { replace: true });
   };
 
   const handleLogout = () => {
     setRider(null);
-    setSelectedOrder(null);
     localStorage.removeItem('rider');
     localStorage.removeItem('token');
-    setActiveView('login');
     
     // 关闭WebSocket连接
     if (wsRef.current) {
@@ -130,31 +133,22 @@ function App() {
     }
     
     Toast.show({ content: '已退出登录', position: 'top' });
+    navigate('/login', { replace: true });
   };
 
   const handleOrderSelect = (order) => {
     if (order.status === 'AwaitingPickup') {
-      // 显示订单详情并确认接单
-      setSelectedOrder(order);
-      setActiveView('orderDetail');
+      navigate(`/orders/${order.uuid}`, { state: { order } });
     } else if (order.status === 'Delivering') {
-      // 显示确认送达对话框
-      Modal.confirm({
-        title: '确认送达',
-        content: `确认订单 ${order.orderId} 已送达吗？`,
-        onConfirm: () => {
-          handleDeliverOrder(order.uuid);
-        }
-      });
+      navigate(`/chat/${order.uuid}`, { state: { order } });
     }
   };
 
   const handleOrderPicked = async (order) => {
     try {
       const updatedOrder = await apiService.pickupOrder(order.uuid, rider.riderId);
-      setSelectedOrder(null);
       Toast.show({ content: '接单成功', position: 'top' });
-      setActiveView('orders');
+      navigate(`/location/${updatedOrder.uuid}`, { state: { order: updatedOrder } });
     } catch (err) {
       Toast.show({ content: err.message || '接单失败', position: 'top' });
     }
@@ -164,30 +158,45 @@ function App() {
     try {
       await apiService.deliverOrder(uuid);
       Toast.show({ content: '订单已标记为送达', position: 'top' });
-      // 刷新订单列表
-      setActiveView('orders');
+      navigate('/orders');
     } catch (err) {
       Toast.show({ content: err.message || '标记送达失败', position: 'top' });
     }
   };
 
   const handleBackToOrders = () => {
-    setSelectedOrder(null);
-    setActiveView('orders');
+    navigate('/orders');
   };
 
+  // 处理标签页切换
+  const handleTabChange = (key) => {
+    setActiveView(key);
+  };
+
+  const pathname = location.pathname;
+  const title = pathname.startsWith('/orders/')
+    ? '订单详情'
+    : pathname.startsWith('/location/')
+    ? '位置更新'
+    : pathname.startsWith('/chat/')
+    ? '聊天'
+    : pathname === '/orders'
+    ? '我的订单'
+    : '';
+  const showBack = rider && pathname !== '/orders' && pathname !== '/login';
+
   return (
-    <ConfigProvider locale={zhCN}>
+    <ConfigProvider locale={zhCN} theme={{ radius: 12 }}>
       <div className="App">
-        {rider && (
-          <NavBar 
+        {rider && pathname !== '/login' && (
+          <NavBar
             className="app-header"
-            back={activeView !== 'orders' ? '返回' : null}
-            onBack={activeView !== 'orders' ? handleBackToOrders : null}
+            back={showBack ? '返回' : null}
+            onBack={showBack ? () => navigate(-1) : null}
             right={
-              <Button 
-                size="small" 
-                color="danger" 
+              <Button
+                size="small"
+                color="danger"
                 onClick={handleLogout}
                 style={{ '--background-color': '#ff6b6b' }}
               >
@@ -196,49 +205,81 @@ function App() {
             }
           >
             <div style={{ fontSize: '16px', fontWeight: 'normal' }}>
-              {activeView === 'orders' && '我的订单'}
-              {activeView === 'orderDetail' && '订单详情'}
-              <div style={{ 
-                position: 'absolute', 
-                right: '60px', 
-                top: '50%', 
-                transform: 'translateY(-50%)',
-                width: '10px',
-                height: '10px',
-                borderRadius: '50%',
-                backgroundColor: isConnected ? '#2db7f5' : '#ff6b6b'
-              }} />
+              {title}
+              <div style={{ position: 'absolute', right: '60px', top: '50%', transform: 'translateY(-50%)', width: '10px', height: '10px', borderRadius: '50%', backgroundColor: isConnected ? '#2db7f5' : '#ff6b6b' }} />
             </div>
           </NavBar>
         )}
 
         <main className="app-main">
-          {activeView === 'login' && (
-            <RiderLogin onLogin={handleLogin} />
-          )}
-
-          {activeView === 'orders' && rider && (
-            <AvailableOrders 
-              riderId={rider?.riderId} 
-              onOrderSelect={handleOrderSelect}
-              ws={ws}
-              isConnected={isConnected}
-              sendLocationUpdate={sendLocationUpdate}
+          <Routes>
+            <Route path="/login" element={<RiderLogin onLogin={handleLogin} />} />
+            <Route path="/" element={<Navigate to={rider ? '/orders' : '/login'} replace />} />
+            <Route
+              path="/orders"
+              element={
+                rider ? (
+                  <AvailableOrders
+                    riderId={rider?.riderId}
+                    riderName={rider?.username || rider?.riderId}
+                    onOrderSelect={handleOrderSelect}
+                    isConnected={isConnected}
+                    ws={ws}
+                    sendLocationUpdate={sendLocationUpdate}
+                  />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
             />
-          )}
-
-          {activeView === 'orderDetail' && selectedOrder && rider && (
-            <OrderDetail 
-              order={selectedOrder} 
-              riderId={rider?.riderId}
-              onOrderPicked={handleOrderPicked}
-              onBack={handleBackToOrders}
+            <Route
+              path="/orders/:uuid"
+              element={
+                rider ? (
+                  <OrderDetail
+                    order={location.state?.order}
+                    riderId={rider?.riderId}
+                    onOrderPicked={handleOrderPicked}
+                  />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
             />
-          )}
+            <Route
+              path="/location/:uuid"
+              element={
+                rider ? (
+                  <RiderLocation
+                    order={location.state?.order}
+                    riderId={rider?.riderId}
+                  />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
+            />
+            <Route
+              path="/chat/:uuid"
+              element={
+                rider ? (
+                  <RiderChat
+                    order={location.state?.order}
+                    riderId={rider?.riderId}
+                    ws={ws}
+                    isConnected={isConnected}
+                    onBack={handleBackToOrders}
+                  />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
+            />
+          </Routes>
         </main>
       </div>
     </ConfigProvider>
   );
-}
+};
 
 export default App;

@@ -14,6 +14,7 @@ export interface IRider extends Document {
   password: string;
   status: string;
   currentLocation: ILocation;
+  deviceTokens?: string[];
   createdAt: Date;
   updatedAt: Date;
   comparePassword: (password: string) => Promise<boolean>;
@@ -50,6 +51,10 @@ const RiderSchema: Schema = new Schema({
       index: '2dsphere',
       required: true
     }
+  },
+  deviceTokens: {
+    type: [String],
+    default: []
   }
 }, {
   timestamps: true

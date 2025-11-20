@@ -1,8 +1,5 @@
 #root {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
-  text-align: center;
+  height: 100%;
 }
 
 body {
@@ -13,11 +10,15 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: #f5f5f5;
+  color: #1f1f1f;
+  overscroll-behavior-y: contain;
 }
 
 .App {
   min-height: 100vh;
   background-color: #f5f5f5;
+  display: flex;
+  flex-direction: column;
 }
 
 .app-main {
@@ -51,7 +52,7 @@ body {
 /* 订单卡片样式 */
 .order-card {
   margin-bottom: 12px;
-  border-radius: 8px;
+  border-radius: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
@@ -103,7 +104,7 @@ body {
 /* 订单详情样式 */
 .order-detail-container {
   background: white;
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
@@ -111,7 +112,7 @@ body {
 /* 位置更新页面样式 */
 .location-container {
   background: white;
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 12px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
@@ -138,4 +139,93 @@ body {
   .detail-label, .detail-value {
     text-align: left;
   }
+}
+
+/* Chat 页样式 */
+.chat-container {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: calc(100vh - 45px);
+}
+.chat-messages {
+  flex: 1;
+  height: auto;
+  overflow-y: auto;
+  border: 1px solid #e5e5e5;
+  border-radius: 12px;
+  background-color: #f7f7f7;
+  padding: 8px;
+}
+.chat-empty {
+  padding: 12px;
+  text-align: center;
+  color: #999;
+}
+.chat-row {
+  padding: 6px 8px;
+  display: flex;
+}
+.chat-row-left {
+  justify-content: flex-start;
+}
+.chat-row-right {
+  justify-content: flex-end;
+}
+.chat-bubble {
+  max-width: 80%;
+  padding: 12px 14px;
+  border-radius: 20px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+}
+.chat-bubble-left {
+  background-color: #ffffff;
+  color: #000000;
+  border: 1px solid #e5e5e5;
+}
+.chat-bubble-right {
+  background-color: #2ed573;
+  color: #ffffff;
+}
+.chat-text {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.chat-time {
+  margin-top: 4px;
+  font-size: 12px;
+  text-align: right;
+  color: rgba(0,0,0,0.45);
+}
+.chat-input-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: #ffffff;
+  border-top: 1px solid #eeeeee;
+  padding: 8px;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+
+.app-header {
+  background: #ffffff;
+  border-radius: 12px;
+  margin: 8px;
+  overflow: hidden;
+}
+
+.adm-list {
+  background: #ffffff;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.adm-card {
+  border-radius: 12px;
+}
+
+.adm-button {
+  border-radius: 12px;
 }

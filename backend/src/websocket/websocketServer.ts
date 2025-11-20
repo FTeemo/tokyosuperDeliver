@@ -3,6 +3,19 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { verifyToken } from '../utils/jwt';
 import Rider from '../models/Rider';
 import OrderTracking from '../models/OrderTracking';
+import { ChatMessage } from '../models/OrderTracking';
+import http2 from 'http2';
+import jwt from 'jsonwebtoken';
+
+// 定义JWT Payload接口
+interface JWTPayload {
+  riderId?: string;
+  username?: string;
+  iat?: number;
+  exp?: number;
+  orderId?: string; // 添加订单ID字段
+  [key: string]: any; // 允许其他字段
+}
 
 // 存储客户端连接的映射
 // key: uuid, value: WebSocket连接集合
@@ -17,6 +30,10 @@ const unauthenticatedConnections = new Set<WebSocket>();
 
 // 存储需要定时推送位置更新的订单UUID集合
 const scheduledLocationUpdates = new Set<string>();
+
+// 存储订单聊天参与者
+// key: orderId, value: WebSocket连接集合
+const orderChatParticipants = new Map<string, Set<WebSocket>>();
 
 // API密钥（从环境变量获取）
 const API_KEY = process.env.API_KEY;
@@ -50,6 +67,18 @@ interface AuthMessage {
   type: 'auth';
   apiKey?: string;  // 新增API密钥字段
   token?: string;   // 保留JWT token字段以向后兼容
+}
+
+interface ChatMessagePayload {
+  type: 'chatMessage';
+  orderId: string;
+  message: string;
+  timestamp: number;
+}
+
+interface FetchChatHistoryMessage {
+  type: 'fetchChatHistory';
+  orderId: string;
 }
 
 export function setupWebSocketServer(server: HttpServer) {
@@ -87,7 +116,7 @@ export function setupWebSocketServer(server: HttpServer) {
     });
     
     // 处理消息
-    ws.on('message', (data) => {
+    ws.on('message', async (data) => {
       try {
         const message = JSON.parse(data.toString());
         console.log(message)
@@ -107,6 +136,14 @@ export function setupWebSocketServer(server: HttpServer) {
             
           case 'riderLocationUpdate':
             handleRiderLocationUpdate(message as RiderLocationUpdateMessage);
+            break;
+            
+          case 'chatMessage':
+            await handleChatMessage(ws, message as ChatMessagePayload);
+            break;
+            
+          case 'fetchChatHistory':
+            await handleFetchChatHistory(ws, message as FetchChatHistoryMessage);
             break;
             
           default:
@@ -155,7 +192,7 @@ export function setupWebSocketServer(server: HttpServer) {
     
     // 保留JWT认证以向后兼容
     if (message.token) {
-      const decoded = verifyToken(message.token);
+      const decoded = verifyToken(message.token) as JWTPayload | null;
       
       if (!decoded) {
         ws.send(JSON.stringify({ 
@@ -166,12 +203,22 @@ export function setupWebSocketServer(server: HttpServer) {
       }
       
       // 记录认证后的连接
-      authenticatedConnections.set(ws, decoded.riderId);
+      // 可以是骑手ID或者通用客户端
+      const clientId = decoded.riderId || 'external_client';
+      authenticatedConnections.set(ws, clientId);
       unauthenticatedConnections.delete(ws);
+      
+      // 输出JWT payload信息供调试使用
+      console.log('JWT Payload:', decoded);
       
       ws.send(JSON.stringify({ 
         type: 'authSuccess', 
-        message: 'JWT认证成功' 
+        message: 'JWT认证成功',
+        payload: {
+          username: decoded.username,
+          iat: decoded.iat,
+          exp: decoded.exp
+        }
       }));
       return;
     }
@@ -256,27 +303,152 @@ export function setupWebSocketServer(server: HttpServer) {
     console.log(riderId, latitude, longitude);
     
     try {
-      // 更新数据库中的骑手位置
-      const result = await Rider.updateOne(
-        { riderId: riderId },
+      // 更新骑手位置到数据库
+      await Rider.updateOne(
+        { riderId },
         { 
           $set: { 
-            "currentLocation.coordinates": [longitude, latitude],
-            "currentLocation.type": "Point"
-          } 
+            currentLocation: {
+              type: 'Point',
+              coordinates: [longitude, latitude]
+            },
+            locationUpdatedAt: new Date()
+          }
         }
       );
-      
-      if (result.modifiedCount > 0) {
-        console.log(`骑手 ${riderId} 的位置已更新到数据库: [${longitude}, ${latitude}]`);
-      } else {
-        console.log(`未找到骑手 ${riderId} 或位置未发生变化`);
-      }
     } catch (error) {
-      console.error(`更新骑手 ${riderId} 位置到数据库时出错:`, error);
+      console.error('更新骑手位置时出错:', error);
+    }
+  }
+  
+  // 处理聊天消息
+  async function handleChatMessage(ws: WebSocket, message: ChatMessagePayload) {
+    // 检查连接是否已认证
+    if (!authenticatedConnections.has(ws) && !unauthenticatedConnections.has(ws)) {
+      ws.send(JSON.stringify({ 
+        type: 'error', 
+        message: '连接无效' 
+      }));
+      return;
     }
     
-    // 注意：现在不再直接触发位置更新推送，而是由定时任务处理
+    const { orderId, message: chatText } = message;
+    
+    // 验证消息内容
+    if (!orderId || !chatText || chatText.trim().length === 0) {
+      ws.send(JSON.stringify({ 
+        type: 'error', 
+        message: '消息内容不能为空' 
+      }));
+      return;
+    }
+    
+    // 确定发送者类型
+    const clientId = authenticatedConnections.get(ws);
+    const senderType = clientId && clientId !== 'api_client' && clientId !== 'external_client' 
+      ? 'rider' 
+      : 'customer';
+    
+    try {
+      // 保存消息到数据库
+      const chatMessage = new ChatMessage({
+        orderId: orderId,
+        sender: senderType,
+        message: chatText,
+        timestamp: new Date(message.timestamp)
+      });
+      
+      await chatMessage.save();
+      
+      // 初始化聊天参与者列表
+      if (!orderChatParticipants.has(orderId)) {
+        orderChatParticipants.set(orderId, new Set());
+      }
+      
+      // 添加发送者到聊天参与者列表
+      orderChatParticipants.get(orderId)!.add(ws);
+      
+      // 创建完整的聊天消息
+      const fullChatMessage: ChatMessagePayload = {
+        type: 'chatMessage',
+        orderId: orderId,
+        message: chatText,
+        timestamp: message.timestamp
+      };
+      
+      // 广播消息给所有该订单的聊天参与者
+      const participants = orderChatParticipants.get(orderId)!;
+      participants.forEach((participant) => {
+        // 不要发送给消息发送者自己
+        if (participant !== ws && participant.readyState === WebSocket.OPEN) {
+          participant.send(JSON.stringify(fullChatMessage));
+        }
+      });
+      
+      // 回复发送者发送成功
+      ws.send(JSON.stringify({ 
+        type: 'messageSent', 
+        orderId: orderId,
+        message: '消息发送成功'
+      }));
+    } catch (error) {
+      console.error('处理聊天消息时出错:', error);
+      ws.send(JSON.stringify({ 
+        type: 'error', 
+        message: '发送消息失败' 
+      }));
+    }
+  }
+  
+  // 处理获取聊天历史消息
+  async function handleFetchChatHistory(ws: WebSocket, message: FetchChatHistoryMessage) {
+    // 检查连接是否已认证
+    if (!authenticatedConnections.has(ws) && !unauthenticatedConnections.has(ws)) {
+      ws.send(JSON.stringify({ 
+        type: 'error', 
+        message: '连接无效' 
+      }));
+      return;
+    }
+    
+    const { orderId } = message;
+    
+    if (!orderId) {
+      ws.send(JSON.stringify({ 
+        type: 'error', 
+        message: '订单ID不能为空' 
+      }));
+      return;
+    }
+    
+    try {
+      // 从数据库获取聊天历史消息（最近20条）
+      const chatHistory = await ChatMessage.find({ orderId })
+        .sort({ timestamp: -1 })
+        .limit(20)
+        .lean();
+      
+      // 初始化聊天参与者列表
+      if (!orderChatParticipants.has(orderId)) {
+        orderChatParticipants.set(orderId, new Set());
+      }
+      
+      // 添加请求者到聊天参与者列表
+      orderChatParticipants.get(orderId)!.add(ws);
+      
+      // 发送聊天历史消息
+      ws.send(JSON.stringify({ 
+        type: 'chatHistory',
+        orderId: orderId,
+        messages: chatHistory.reverse() // 按时间顺序排列
+      }));
+    } catch (error) {
+      console.error('获取聊天历史时出错:', error);
+      ws.send(JSON.stringify({ 
+        type: 'error', 
+        message: '获取聊天历史失败' 
+      }));
+    }
   }
   
   // 处理连接断开
@@ -296,6 +468,16 @@ export function setupWebSocketServer(server: HttpServer) {
         locationSubscribers.delete(uuid);
         // 如果没有订阅者了，从定时推送列表中移除
         scheduledLocationUpdates.delete(uuid);
+      }
+    });
+    
+    // 从所有聊天参与者列表中移除该连接
+    orderChatParticipants.forEach((participants, orderId) => {
+      participants.delete(ws);
+      
+      // 如果没有参与者了，清理映射
+      if (participants.size === 0) {
+        orderChatParticipants.delete(orderId);
       }
     });
   }
@@ -354,6 +536,79 @@ export function setupWebSocketServer(server: HttpServer) {
   return {
     broadcastLocationUpdate,
     updateRiderOrders,
+    notifyKitchenComplete: (order: any) => {
+      const payload = {
+        type: 'orderAvailable',
+        order: {
+          uuid: order.uuid,
+          orderId: order.orderId,
+          recipientAddress: order.recipientAddress,
+          itemsSummary: order.itemsSummary,
+          orderTotal: order.orderTotal,
+          status: order.status,
+          isKitchenCompleted: order.isKitchenCompleted
+        }
+      };
+      authenticatedConnections.forEach((clientId, ws) => {
+        if (ws.readyState === WebSocket.OPEN && clientId !== 'api_client' && clientId !== 'external_client') {
+          ws.send(JSON.stringify(payload));
+        }
+      });
+      Rider.find({ status: 'available', deviceTokens: { $exists: true, $ne: [] } }).select('deviceTokens riderId').then(async (rows) => {
+        const tokens = rows.flatMap((r: any) => r.deviceTokens || []);
+        if (tokens.length > 0) {
+          await sendApns(tokens, '新订单可接', `订单 ${order.orderId}`, { type: 'orderAvailable', orderId: order.orderId, uuid: order.uuid });
+        }
+      });
+    },
+    notifyOrderStatus: (order: any) => {
+      const payload = {
+        type: 'orderStatusUpdate',
+        order: {
+          uuid: order.uuid,
+          orderId: order.orderId,
+          status: order.status,
+          riderId: order.riderId
+        }
+      };
+      authenticatedConnections.forEach((clientId, ws) => {
+        if (ws.readyState === WebSocket.OPEN && clientId !== 'api_client' && clientId !== 'external_client') {
+          ws.send(JSON.stringify(payload));
+        }
+      });
+      if (order.riderId) {
+        Rider.findOne({ riderId: order.riderId }).select('deviceTokens').then(async (r: any) => {
+          const tokens = r?.deviceTokens || [];
+          if (tokens.length > 0) {
+            await sendApns(tokens, '订单状态更新', `${order.status}`, { type: 'orderStatusUpdate', orderId: order.orderId, uuid: order.uuid });
+          }
+        });
+      }
+    }
     // onRiderLocationUpdate
   };
+}
+
+async function sendApns(tokens: string[], title: string, body: string, data: any) {
+  const keyId = process.env.APNS_KEY_ID || '';
+  const teamId = process.env.APNS_TEAM_ID || '';
+  const bundleId = process.env.APNS_BUNDLE_ID || '';
+  const privateKey = process.env.APNS_PRIVATE_KEY || '';
+  const env = (process.env.APNS_ENV || 'sandbox').toLowerCase();
+  if (!keyId || !teamId || !bundleId || !privateKey) return;
+  const token = jwt.sign({ iss: teamId, iat: Math.floor(Date.now() / 1000) }, privateKey, { algorithm: 'ES256', header: { alg: 'ES256', kid: keyId } });
+  const host = env === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com';
+  const client = http2.connect(`https://${host}`);
+  const payload = JSON.stringify({ aps: { alert: { title, body }, sound: 'default' }, data });
+  await Promise.all(tokens.map(async (t) => {
+    return new Promise<void>((resolve) => {
+      const req = client.request({ ':method': 'POST', ':path': `/3/device/${t}`, 'authorization': `bearer ${token}`, 'apns-topic': bundleId, 'apns-push-type': 'alert', 'content-type': 'application/json' });
+      req.setEncoding('utf8');
+      req.write(payload);
+      req.end();
+      req.on('response', () => resolve());
+      req.on('error', () => resolve());
+    });
+  }));
+  client.close();
 }

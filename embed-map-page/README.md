@@ -8,6 +8,7 @@
 - 显示订单基本信息
 - 响应式设计，适合在iframe中嵌入
 - 支持多种认证方式（API密钥或JWT令牌）
+- 支持商城用户与骑手之间的实时聊天功能
 
 ## 技术栈
 
@@ -45,7 +46,7 @@ npm run build
 
 ```html
 <iframe 
-  src="http://your-domain.com/embed-map-page/?uuid=订单UUID&api_key=API密钥" 
+  src="http://your-domain.com/embed-map-page/?uuid=订单UUID&token=访问令牌" 
   width="100%" 
   height="400px" 
   frameborder="0">
@@ -55,17 +56,40 @@ npm run build
 ### 参数说明
 
 - `uuid` (必需): 订单跟踪ID，用于获取订单信息和订阅位置更新
-- `api_key` (可选): API密钥，用于认证WebSocket连接（推荐方式）
-- `token` (可选): 访问令牌，用于认证WebSocket连接（向后兼容）
+- `token` (可选): 访问令牌，用于认证WebSocket连接和API请求
+- `api_key` (可选): API密钥，用于认证WebSocket连接（优先级高于[token]）
 
 注：如果同时提供了`api_key`和`token`参数，系统会优先使用`api_key`进行认证。
+
+## 聊天功能
+
+嵌入页面支持商城用户与骑手之间的实时聊天功能。商城系统需要在签发JWT token时包含订单ID信息，这样系统就能自动将聊天消息路由到正确的骑手。
+
+JWT token中应包含以下信息：
+```json
+{
+  "orderId": "订单UUID",
+  "iat": 1624506345,
+  "exp": 1624592745
+}
+```
+
+聊天消息会通过WebSocket进行传输，消息格式如下：
+```json
+{
+  "type": "chatMessage",
+  "orderId": "订单UUID",
+  "message": "聊天内容",
+  "timestamp": 1624506345123
+}
+```
 
 ## 注意事项
 
 1. 确保后端WebSocket服务正常运行
 2. 确保网络环境可以访问地图服务
 3. 在生产环境中，需要配置正确的域名和HTTPS
-4. API密钥需要由后端生成并安全传递给前端
+4. 访问令牌需要由后端生成并安全传递给前端
 
 ## 自定义配置
 

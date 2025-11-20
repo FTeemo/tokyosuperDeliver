@@ -14,6 +14,14 @@ export interface IOrderTracking extends Document {
   updatedAt: Date;
 }
 
+// 聊天消息接口
+export interface IChatMessage extends Document {
+  orderId: string;
+  sender: 'customer' | 'rider';
+  message: string;
+  timestamp: Date;
+}
+
 // 订单跟踪Schema
 const OrderTrackingSchema: Schema = new Schema({
   uuid: { 
@@ -57,10 +65,38 @@ const OrderTrackingSchema: Schema = new Schema({
   timestamps: true
 });
 
+// 聊天消息Schema
+const ChatMessageSchema: Schema = new Schema({
+  orderId: { 
+    type: String, 
+    required: true, 
+    index: true 
+  },
+  sender: { 
+    type: String, 
+    required: true, 
+    enum: ['customer', 'rider'] 
+  },
+  message: { 
+    type: String, 
+    required: true 
+  },
+  timestamp: { 
+    type: Date, 
+    default: Date.now 
+  }
+}, {
+  timestamps: true
+});
+
 // 索引优化
 OrderTrackingSchema.index({ uuid: 1 });
 OrderTrackingSchema.index({ orderId: 1 });
 OrderTrackingSchema.index({ riderId: 1 });
 OrderTrackingSchema.index({ status: 1 });
 
+// 聊天消息索引
+ChatMessageSchema.index({ orderId: 1, timestamp: -1 });
+
 export default mongoose.model<IOrderTracking>('OrderTracking', OrderTrackingSchema);
+export const ChatMessage = mongoose.model<IChatMessage>('ChatMessage', ChatMessageSchema);

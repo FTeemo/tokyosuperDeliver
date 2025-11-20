@@ -9,9 +9,9 @@ export const generateToken = (riderId: string): string => {
 };
 
 // 验证token
-export const verifyToken = (token: string): { riderId: string } | null => {
+export const verifyToken = (token: string): any | null => {
   try {
-    return jwt.verify(token, JWT_SECRET) as { riderId: string };
+    return jwt.verify(token, JWT_SECRET);
   } catch (error) {
     return null;
   }

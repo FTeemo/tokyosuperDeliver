@@ -39,6 +39,14 @@ const start = async () => {
     await mongoose.connect(mongoUri);
     console.log('MongoDB连接成功');
 
+    const apnsMissing = ['APNS_KEY_ID','APNS_TEAM_ID','APNS_BUNDLE_ID','APNS_PRIVATE_KEY'].filter((k) => !process.env[k]);
+    const apnsEnv = (process.env.APNS_ENV || 'sandbox').toLowerCase();
+    if (apnsMissing.length > 0) {
+      app.log.warn({ apnsMissing }, 'APNs未启用');
+    } else {
+      app.log.info({ apnsEnv }, 'APNs已启用');
+    }
+
     // 注册路由
     app.register(riderRoutes);
     app.register(trackingRoutes);

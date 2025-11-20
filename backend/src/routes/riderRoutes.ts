@@ -173,8 +173,9 @@ async function riderRoutes(fastify: FastifyInstance) {
         return reply.status(404).send({ error: '订单未找到或已被接单' });
       }
       
-      // 更新骑手订单映射（用于WebSocket推送）
+      // 更新骑手订单映射并通知状态变化
       websocketService.updateRiderOrders(riderId, uuid);
+      websocketService.notifyOrderStatus(order);
       
       return order;
     } catch (error) {
@@ -206,6 +207,27 @@ async function riderRoutes(fastify: FastifyInstance) {
     } catch (error) {
       console.error('标记订单送达错误:', error);
       return reply.status(500).send({ error: '操作失败' });
+    }
+  });
+
+  fastify.post<{ Body: { deviceToken: string } }>('/api/v1/rider/push/register', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
+    try {
+      const { deviceToken } = request.body;
+      const tokenRiderId = (request as any).riderId;
+      if (!deviceToken || deviceToken.length < 10) {
+        return reply.status(400).send({ error: '无效的设备token' });
+      }
+      const rider = await Rider.findOneAndUpdate(
+        { riderId: tokenRiderId },
+        { $addToSet: { deviceTokens: deviceToken } },
+        { new: true }
+      );
+      if (!rider) {
+        return reply.status(404).send({ error: '骑手未找到' });
+      }
+      return { ok: true };
+    } catch (error) {
+      return reply.status(500).send({ error: '注册失败' });
     }
   });
 }
