@@ -1,0 +1,60 @@
+import React, { useState } from 'react';
+import { Button, Toast, Modal, List } from 'antd-mobile';
+import apiService from '../services/api';
+
+const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
+  const [loading, setLoading] = useState(false);
+
+  const handlePickup = async () => {
+    Modal.confirm({
+      title: '确认接单',
+      content: '您确认要接取此订单吗？',
+      onConfirm: async () => {
+        setLoading(true);
+        
+        try {
+          const updatedOrder = await apiService.pickupOrder(order.uuid, riderId);
+          onOrderPicked(updatedOrder);
+        } catch (err) {
+          Toast.show({ content: err.message || '接单失败', position: 'top' });
+        } finally {
+          setLoading(false);
+        }
+      }
+    });
+  };
+
+  return (
+    <div className="order-detail-container">
+      <List header="订单详情">
+        <List.Item extra={order.orderId}>
+          订单号
+        </List.Item>
+        <List.Item extra={`¥${order.orderTotal}`}>
+          订单总额
+        </List.Item>
+        <List.Item extra={order.itemsSummary} wrap>
+          商品详情
+        </List.Item>
+        <List.Item extra={order.recipientAddress} wrap>
+          收货地址
+        </List.Item>
+      </List>
+      
+      <div className="order-actions">
+        <Button 
+          block 
+          color="primary" 
+          loading={loading}
+          onClick={handlePickup}
+          size="large"
+          style={{ margin: '24px 12px' }}
+        >
+          {loading ? '接单中...' : '确认接单'}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+export default OrderDetail;

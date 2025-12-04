@@ -59,7 +59,6 @@ const OrderTrackingSchema: Schema = new Schema({
   },
   itemsSummary: { 
     type: String, 
-    required: true 
   },
   orderTotal: { 
     type: Number, 

@@ -132,7 +132,16 @@ const RiderChat = ({ order, riderId, ws, isConnected, onBack }) => {
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="chat-input-bar" style={{ position: 'sticky', bottom: 0, transform: keyboardOffset ? `translateY(-${keyboardOffset}px)` : 'none' }}>
+      <div
+        className="chat-input-bar"
+        style={{
+          position: 'fixed',
+          left: '8px',
+          right: '8px',
+          bottom: `calc(${keyboardOffset}px + env(safe-area-inset-bottom, 0px))`,
+          zIndex: 1000
+        }}
+      >
         <Input
           placeholder="输入消息..."
           value={newMessage}

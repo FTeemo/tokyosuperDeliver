@@ -94,12 +94,11 @@ async function trackingRoutes(fastify: FastifyInstance) {
           customerName
         });
         await order.save();
-      }
-
-      try {
-        websocketService.notifyKitchenComplete(order);
-      } catch (e) {
-        request.log.warn('WebSocket通知失败');
+        try {
+          websocketService.notifyKitchenComplete(order);
+        } catch (e) {
+          request.log.warn('WebSocket通知失败');
+        }
       }
       return { message: '厨房完成状态更新成功', uuid: order.uuid, orderId: order.orderId };
     } catch (error) {

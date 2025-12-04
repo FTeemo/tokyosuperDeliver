@@ -1,0 +1,101 @@
+const API_BASE_URL = 'http://localhost:3000/api/v1';
+
+class ApiService {
+  constructor() {
+    this.token = localStorage.getItem('token') || null;
+  }
+
+  setToken(token) {
+    this.token = token;
+    localStorage.setItem('token', token);
+  }
+
+  removeToken() {
+    this.token = null;
+    localStorage.removeItem('token');
+  }
+
+  getAuthHeaders() {
+    return {
+      'Content-Type': 'application/json',
+      ...(this.token && { 'Authorization': `Bearer ${this.token}` })
+    };
+  }
+
+  // 骑手登录
+  async riderLogin(riderId, password) {
+    const response = await fetch(`${API_BASE_URL}/rider/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ riderId, password })
+    });
+
+    if (!response.ok) {
+      throw new Error('登录失败');
+    }
+
+    const data = await response.json();
+    this.setToken(data.token);
+    return data;
+  }
+
+  // 获取可接订单
+  async getAvailableOrders() {
+    const response = await fetch(`${API_BASE_URL}/rider/orders/available`, {
+      method: 'GET',
+      headers: this.getAuthHeaders()
+    });
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.removeToken();
+        throw new Error('认证失败，请重新登录');
+      }
+      throw new Error('获取订单失败');
+    }
+
+    return await response.json();
+  }
+
+  // 骑手接单
+  async pickupOrder(uuid, riderId) {
+    const response = await fetch(`${API_BASE_URL}/rider/order/pickup`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(),
+      body: JSON.stringify({ uuid, riderId })
+    });
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.removeToken();
+        throw new Error('认证失败，请重新登录');
+      }
+      throw new Error('接单失败');
+    }
+
+    return await response.json();
+  }
+  
+  // 标记订单为已送达
+  async deliverOrder(uuid) {
+    const response = await fetch(`${API_BASE_URL}/rider/order/deliver`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(),
+      body: JSON.stringify({ uuid })
+    });
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.removeToken();
+        throw new Error('认证失败，请重新登录');
+      }
+      throw new Error('标记送达失败');
+    }
+
+    return await response.json();
+  }
+}
+
+export default new ApiService();

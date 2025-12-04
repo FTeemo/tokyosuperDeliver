@@ -104,7 +104,7 @@ function App() {
 
   if (loading) {
     return (
-      <div style={{ height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center', backgroundColor: '#f7f8fa' }}>
+      <div className="full-screen-center">
         <div style={{ color: '#999' }}>加载中...</div>
       </div>
     );
@@ -112,7 +112,7 @@ function App() {
 
   return (
     <ConfigProvider theme={{ radius: 12 }}>
-      <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: '#f7f8fa' }}>
+      <div className="app-root">
         <NavBar back={null} style={{ background: '#fff' }}>
           <div style={{ fontSize: 16 }}>订单跟踪</div>
         </NavBar>
@@ -123,7 +123,7 @@ function App() {
             <Route path="/chat" element={<ChatView ws={ws} uuid={uuid} isConnected={isConnected} orderStatus={orderStatus} />} />
           </Routes>
         </div>
-        <TabBar activeKey={activeKey} onChange={key => navigate(key === 'map' ? `/map${location.search}` : `/chat${location.search}`)}>
+        <TabBar safeArea activeKey={activeKey} onChange={key => navigate(key === 'map' ? `/map${location.search}` : `/chat${location.search}`)}>
           {orderStatus !== 'Delivered' && <TabBar.Item key="map" title="地图" icon={<span>🗺️</span>} />}
           <TabBar.Item key="chat" title="聊天" icon={<span>💬</span>} />
         </TabBar>

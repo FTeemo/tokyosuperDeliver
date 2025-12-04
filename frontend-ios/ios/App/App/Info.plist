@@ -26,6 +26,8 @@
 	<string>需要使用你的位置信息用于订单配送定位与更新</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>需要在使用期间访问你的位置以进行配送定位</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>用于后台定位</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

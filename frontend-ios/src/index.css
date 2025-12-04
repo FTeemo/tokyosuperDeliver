@@ -12,6 +12,10 @@
   --adm-radius: 12px;
 }
 
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
 a {
   font-weight: 500;
   color: #646cff;

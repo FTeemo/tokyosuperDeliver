@@ -591,7 +591,8 @@ export function setupWebSocketServer(server: HttpServer) {
           itemsSummary: order.itemsSummary,
           orderTotal: order.orderTotal,
           status: order.status,
-          isKitchenCompleted: order.isKitchenCompleted
+          isKitchenCompleted: order.isKitchenCompleted,
+          customerName: order.customerName
         }
       };
       authenticatedConnections.forEach((clientId, ws) => {

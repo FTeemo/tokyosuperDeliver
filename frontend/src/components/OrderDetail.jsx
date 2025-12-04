@@ -14,9 +14,13 @@ const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
         
         try {
           const updatedOrder = await apiService.pickupOrder(order.uuid, riderId);
+          if (!updatedOrder || updatedOrder.error || updatedOrder.status !== 'Delivering' || updatedOrder.uuid !== order.uuid) {
+            Toast.show({ content: (updatedOrder && updatedOrder.error) || '接单失败', position: 'top' });
+            return;
+          }
           onOrderPicked(updatedOrder);
         } catch (err) {
-          Toast.show({ content: err.message || '接单失败', position: 'top' });
+          Toast.show({ content: (err && err.message) || '接单失败', position: 'top' });
         } finally {
           setLoading(false);
         }
@@ -29,6 +33,9 @@ const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
       <List header="订单详情">
         <List.Item extra={order.orderId}>
           订单号
+        </List.Item>
+        <List.Item extra={order.customerName}>
+          客户姓名
         </List.Item>
         <List.Item extra={`¥${order.orderTotal}`}>
           订单总额
@@ -48,7 +55,6 @@ const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
           loading={loading}
           onClick={handlePickup}
           size="large"
-          style={{ margin: '24px 12px' }}
         >
           {loading ? '接单中...' : '确认接单'}
         </Button>

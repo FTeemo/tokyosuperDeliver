@@ -304,7 +304,8 @@ function App() {
     : pathname === '/orders'
     ? '我的订单'
     : '';
-  const showBack = rider && pathname !== '/orders' && pathname !== '/login';
+  const isOrderDetail = pathname.startsWith('/orders/') && pathname !== '/orders';
+  const showBack = rider && pathname !== '/orders' && pathname !== '/login' && !isOrderDetail;
 
   return (
     <ConfigProvider locale={zhCN} theme={{ radius: 12 }}>
@@ -320,7 +321,7 @@ function App() {
             </div>
           </div>
         )}
-        {rider && pathname !== '/login' && (
+        {rider && pathname !== '/login' && !isOrderDetail && (
           <NavBar
             className="app-header"
             back={showBack ? '返回' : null}
@@ -373,6 +374,7 @@ function App() {
                     order={location.state?.order}
                     riderId={rider?.riderId}
                     onOrderPicked={handleOrderPicked}
+                    onBack={() => navigate(-1)}
                   />
                 ) : (
                   <Navigate to="/login" replace />

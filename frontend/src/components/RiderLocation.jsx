@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Geolocation } from '@capacitor/geolocation';
 import { Button, Toast, List, Input, DotLoading } from 'antd-mobile';
 import { LocationOutline } from 'antd-mobile-icons';
 
@@ -86,16 +87,19 @@ const RiderLocation = ({ order, riderId }) => {
     };
   }, [order.uuid]);
 
-  const sendLocationUpdate = () => {
+  const sendLocationUpdate = async () => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       setSending(true);
-      const message = {
-        type: 'riderLocationUpdate',
-        riderId: riderId,
-        latitude: parseFloat(latitude),
-        longitude: parseFloat(longitude)
-      };
-      
+      let lat = parseFloat(latitude);
+      let lng = parseFloat(longitude);
+      try {
+        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000 });
+        lat = pos.coords.latitude;
+        lng = pos.coords.longitude;
+        setLatitude(lat);
+        setLongitude(lng);
+      } catch {}
+      const message = { type: 'riderLocationUpdate', riderId: riderId, latitude: lat, longitude: lng };
       wsRef.current.send(JSON.stringify(message));
       
       // 添加到本地更新列表

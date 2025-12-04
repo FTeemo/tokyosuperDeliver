@@ -69,7 +69,6 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
       {
         requestPermissions: true,
         stale: false,
-        distanceFilter: 10,
         backgroundTitle: '定位中',
         backgroundMessage: '为了配送需要持续定位'
       },
@@ -99,8 +98,12 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         const { latitude, longitude } = location;
         setPosition({ coords: { latitude, longitude } });
         setLocationError('');
-        // 后台：优先WS，失败则兜底REST
-        if (!sendLocationUpdate(latitude, longitude)) {
+        
+        // 优化：如果是在前台，则跳过上报（交给前台的高频定时器），避免重复和性能浪费
+        // 除非在后台，才由插件负责上报
+        if (document.hidden) {
+          // 后台：直接使用 REST API 上报，不走 WebSocket
+          // 苹果后台对长连接支持不佳，HTTP 请求更可靠
           try { await apiService.updateLocation(latitude, longitude); } catch {}
         }
       }
@@ -197,33 +200,29 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
     } catch {}
   };
 
-  // ✅ 初始化加载订单
+  // ✅ 初始化加载订单，并始终保持后台定位开启（保活关键）
   useEffect(() => {
     fetchAvailableOrders();
+    startBackgroundLocation(); // 组件加载即启动，永不停止，防止切后台时被系统挂起
+    return () => {
+      stopBackgroundLocation();
+    };
   }, []);
 
-  // ✅ 根据前后台状态切换：前台每3秒WS，后台插件+REST兜底
+  // ✅ 根据前后台状态切换：只控制前台定时器，不再开关后台定位
   useEffect(() => {
-    if (document.hidden) {
-      stopForegroundInterval();
-      stopForegroundWatch();
-      startBackgroundLocation();
-    } else {
-      stopBackgroundLocation();
-      startForegroundWatch();
-      startForegroundInterval();
-      void sendOnce();
-    }
-    const onVis = () => {
+    const handleVisibilityChange = () => {
       if (document.hidden) {
+        // 切后台：停止前台定时器和普通定位，后台定位早已在运行中
         stopForegroundInterval();
         stopForegroundWatch();
-        startBackgroundLocation();
       } else {
-        stopBackgroundLocation();
+        // 切前台：启动前台定时器和普通定位（用于UI高频刷新）
         startForegroundWatch();
         startForegroundInterval();
         void sendOnce();
+        
+        // 检查权限提示逻辑
         if (needOpenSettingsRef.current) {
           Dialog.show({
             content: '需要开启“始终允许位置”以在后台持续定位',
@@ -233,7 +232,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                 BackgroundGeolocation.openSettings().then(() => { needOpenSettingsRef.current = false; }).catch(() => {
                   Toast.show({ content: '请在系统设置中开启“始终允许位置”', position: 'top' });
                 });
-              }else if (action.key === 'cancel') {
+              } else if (action.key === 'cancel') {
                 Dialog.hide();
               }
             }
@@ -241,14 +240,17 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         }
       }
     };
-    document.addEventListener('visibilitychange', onVis);
+
+    // 初始化执行一次
+    handleVisibilityChange();
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
-      document.removeEventListener('visibilitychange', onVis);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       stopForegroundInterval();
       stopForegroundWatch();
-      stopBackgroundLocation();
+      // 注意：这里不要 stopBackgroundLocation，它只在组件卸载时停止
     };
-    // 依赖isConnected使WS重连后仍可持续上报
   }, [isConnected]);
 
   // ✅ 监听服务端订单通知（厨房完成、状态变更）
@@ -329,9 +331,27 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
   }, [ws, deliveringOrders]);
 
   return (
-    <div className="orders-container">
-      <div style={{ padding: '12px', backgroundColor: 'white', marginBottom: '12px', borderRadius: '12px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+    <div className="orders-container" style={{ 
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      display: 'flex', 
+      flexDirection: 'column',
+      backgroundColor: '#f5f5f5',
+      overflow: 'hidden',
+      overscrollBehaviorY: 'none'
+    }}>
+      <div style={{ 
+        padding: '12px', 
+        paddingTop: 'calc(57px + env(safe-area-inset-top))',
+        backgroundColor: 'white', 
+        zIndex: 100, 
+        flexShrink: 0, 
+        boxShadow: '0 2px 8px rgba(0,0,0,0.05)' 
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <div>位置服务: {isConnected ? '已连接' : '未连接'}</div>
             <div style={{ fontSize: '12px', color: '#666' }}>
@@ -364,12 +384,34 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         </div>
       </div>
       
-      <PullToRefresh 
-        onRefresh={handleRefresh}
-        refreshing={loading}
-      >
-        {/* 待接单订单 */}
-        <List header={`待接单 (${pendingOrders.length})`} style={{ marginBottom: '12px'}}>
+      <div className="no-scrollbar" style={{ 
+        flex: 1, 
+        overflowY: 'auto', 
+        WebkitOverflowScrolling: 'touch',
+        paddingBottom: 'calc(20px + env(safe-area-inset-bottom))',
+        overscrollBehaviorY: 'none'
+      }}>
+        <PullToRefresh 
+          onRefresh={handleRefresh}
+          refreshing={loading}
+        >
+          <div style={{ padding: '12px' }}>
+            {/* 待接单订单 */}
+            <List style={{ marginBottom: '12px'}}>
+            <div style={{ 
+              padding: '12px 16px', 
+              backgroundColor: '#fffbe6', 
+              color: '#faad14', 
+              fontWeight: 'bold',
+              borderRadius: '8px',
+              marginBottom: '8px',
+              display: 'flex',
+              alignItems: 'center'
+            }}>
+              <div style={{ width: '4px', height: '16px', backgroundColor: '#faad14', marginRight: '8px', borderRadius: '2px' }}></div>
+              待接单 ({pendingOrders.length})
+            </div>
+            
           {pendingOrders.length === 0 ? (
             <div style={{ padding: '24px', textAlign: 'center', color: '#999' }}>
               暂无待接单订单
@@ -399,8 +441,8 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                 
                 <div className="order-details">
                   <div className="detail-item">
-                    <span className="detail-label">商品:</span>
-                    <span className="detail-value">{order.itemsSummary}</span>
+                    <span className="detail-label">客户:</span>
+                    <span className="detail-value">{order.customerName}</span>
                   </div>
                   
                   <div className="detail-item">
@@ -424,7 +466,21 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         </List>
         
         {/* 配送中订单 */}
-        <List header={`配送中 (${deliveringOrders.length})`}>
+        <List>
+        <div style={{ 
+          padding: '12px 16px', 
+          backgroundColor: '#e6f7ff', 
+          color: '#1677ff', 
+          fontWeight: 'bold',
+          borderRadius: '8px',
+          marginBottom: '8px',
+          display: 'flex',
+          alignItems: 'center'
+        }}>
+          <div style={{ width: '4px', height: '16px', backgroundColor: '#1677ff', marginRight: '8px', borderRadius: '2px' }}></div>
+          配送中 ({deliveringOrders.length})
+        </div>
+        
           {deliveringOrders.length === 0 ? (
             <div style={{ padding: '24px', textAlign: 'center', color: '#999' }}>
               暂无配送中订单
@@ -455,8 +511,8 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                 
                 <div className="order-details">
                   <div className="detail-item">
-                    <span className="detail-label">商品:</span>
-                    <span className="detail-value">{order.itemsSummary}</span>
+                    <span className="detail-label">客户:</span>
+                    <span className="detail-value">{order.customerName}</span>
                   </div>
                   
                   <div className="detail-item">
@@ -487,7 +543,9 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
             ))
           )}
         </List>
-      </PullToRefresh>
+          </div>
+        </PullToRefresh>
+      </div>
     </div>
   );
 };
