@@ -16,59 +16,99 @@ function App() {
   const apiKey = query.get('api_key');
   const token = query.get('token');
 
+  const API_BASE_URL = (import.meta?.env?.VITE_API_BASE_URL || 'https://backend.nabitgao.com:8033/api/v1');
+  const WS_URL = (import.meta?.env?.VITE_WS_URL || 'wss://backend.nabitgao.com:8033');
+
   const [ws, setWs] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const wsRef = useRef(null);
+  const [orderStatus, setOrderStatus] = useState('');
+  const [loading, setLoading] = useState(true);
+  const pollRef = useRef(null);
 
   useEffect(() => {
     if (!uuid) {
       Toast.show({ content: '缺少订单跟踪ID (uuid)', position: 'top' });
+      setLoading(false);
       return;
     }
-    const socket = new WebSocket('ws://localhost:3000');
-    wsRef.current = socket;
-
-    socket.onopen = () => {
-      setIsConnected(true);
-      const authMessage = apiKey
-        ? { type: 'auth', apiKey }
-        : token
-        ? { type: 'auth', token }
-        : { type: 'auth', token: token || '' };
-      socket.send(JSON.stringify(authMessage));
-    };
-
-    socket.onmessage = (event) => {
-      const msg = JSON.parse(event.data);
-      if (msg.type === 'authSuccess') {
-        const subscribe = { type: 'subscribe', uuid };
-        socket.send(JSON.stringify(subscribe));
-      }
-      if (msg.type === 'error' || msg.type === 'authError') {
-        Toast.show({ content: msg.message || '连接错误', position: 'top' });
-      }
-    };
-
-    socket.onerror = () => setIsConnected(false);
-    socket.onclose = () => {
-      setIsConnected(false);
-      setTimeout(() => {
-        if (uuid) {
-          // 简单重连
-          const retry = new WebSocket('ws://localhost:3000');
-          wsRef.current = retry;
+    const fetchStatus = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/location/${uuid}`);
+        const data = await res.json();
+        if (data && typeof data.status === 'string') {
+          setOrderStatus(data.status);
         }
-      }, 3000);
+      } catch {} finally {
+        setLoading(false);
+      }
     };
+    fetchStatus();
+    if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+    pollRef.current = setInterval(fetchStatus, 5000);
+    return () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; } };
+  }, [uuid, API_BASE_URL]);
 
-    setWs(socket);
+  useEffect(() => {
+    if (orderStatus === 'Delivered') {
+      if (location.pathname.startsWith('/map')) {
+        navigate(`/chat${location.search}`, { replace: true });
+      }
+    }
+  }, [orderStatus, location.pathname]);
+  useEffect(() => {
+    const connect = () => {
+      const socket = new WebSocket(WS_URL);
+      wsRef.current = socket;
+      socket.onopen = () => {
+        setIsConnected(true);
+        const authMessage = apiKey
+          ? { type: 'auth', apiKey }
+          : token
+          ? { type: 'auth', token }
+          : { type: 'auth', token: token || '' };
+        socket.send(JSON.stringify(authMessage));
+      };
+      socket.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'authSuccess') {
+          const subscribe = { type: 'subscribe', uuid };
+          socket.send(JSON.stringify(subscribe));
+        }
+        if (msg.type === 'orderStatusUpdate' && msg.order && typeof msg.order.status === 'string') {
+          setOrderStatus(msg.order.status);
+        }
+        if (msg.type === 'error' || msg.type === 'authError') {
+          Toast.show({ content: msg.message || '连接错误', position: 'top' });
+        }
+      };
+      socket.onerror = () => setIsConnected(false);
+      socket.onclose = () => {
+        setIsConnected(false);
+        setTimeout(() => {
+          if (uuid) connect();
+        }, 3000);
+      };
+      setWs(socket);
+    };
+    connect();
     return () => {
-      socket.close();
+      if (wsRef.current) {
+        try { wsRef.current.close(); } catch {}
+      }
     };
   }, [uuid, apiKey, token]);
 
   const pathname = location.pathname;
   const activeKey = pathname.startsWith('/chat') ? 'chat' : 'map';
+
+  if (loading) {
+    return (
+      <div style={{ height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center', backgroundColor: '#f7f8fa' }}>
+        <div style={{ color: '#999' }}>加载中...</div>
+      </div>
+    );
+  }
 
   return (
     <ConfigProvider theme={{ radius: 12 }}>
@@ -78,13 +118,13 @@ function App() {
         </NavBar>
         <div style={{ flex: 1, overflow: 'hidden' }}>
           <Routes>
-            <Route path="/" element={<Navigate to={`/map${location.search}`} replace />} />
-            <Route path="/map" element={<MapView ws={ws} isConnected={isConnected} />} />
-            <Route path="/chat" element={<ChatView ws={ws} uuid={uuid} isConnected={isConnected} />} />
+            <Route path="/" element={<Navigate to={(orderStatus !== 'Delivered' ? `/map${location.search}` : `/chat${location.search}`)} replace />} />
+            <Route path="/map" element={orderStatus !== 'Delivered' ? <MapView ws={ws} isConnected={isConnected} /> : <Navigate to={`/chat${location.search}`} replace />} />
+            <Route path="/chat" element={<ChatView ws={ws} uuid={uuid} isConnected={isConnected} orderStatus={orderStatus} />} />
           </Routes>
         </div>
         <TabBar activeKey={activeKey} onChange={key => navigate(key === 'map' ? `/map${location.search}` : `/chat${location.search}`)}>
-          <TabBar.Item key="map" title="地图" icon={<span>🗺️</span>} />
+          {orderStatus !== 'Delivered' && <TabBar.Item key="map" title="地图" icon={<span>🗺️</span>} />}
           <TabBar.Item key="chat" title="聊天" icon={<span>💬</span>} />
         </TabBar>
       </div>
@@ -187,7 +227,7 @@ function MapView({ ws, isConnected }) {
   );
 }
 
-function ChatView({ ws, uuid, isConnected }) {
+function ChatView({ ws, uuid, isConnected, orderStatus }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
 
@@ -206,11 +246,26 @@ function ChatView({ ws, uuid, isConnected }) {
       } catch {}
     };
     ws.addEventListener('message', handler);
-    ws.send(JSON.stringify({ type: 'fetchChatHistory', orderId: uuid }));
+    const sendFetch = () => {
+      try {
+        ws.send(JSON.stringify({ type: 'fetchChatHistory', orderId: uuid }));
+      } catch {}
+    };
+    if (ws.readyState === WebSocket.OPEN) {
+      sendFetch();
+    } else {
+      const onOpen = () => sendFetch();
+      ws.addEventListener('open', onOpen, { once: true });
+      return () => {
+        ws.removeEventListener('message', handler);
+        ws.removeEventListener('open', onOpen);
+      };
+    }
     return () => ws.removeEventListener('message', handler);
   }, [ws, uuid]);
 
   const send = () => {
+    if (orderStatus === 'Delivered') return;
     const text = input.trim();
     if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
     const payload = { type: 'chatMessage', orderId: uuid, message: text, timestamp: Date.now() };
@@ -233,10 +288,12 @@ function ChatView({ ws, uuid, isConnected }) {
           ))
         )}
       </div>
-      <div style={{ display: 'flex', gap: 8, paddingTop: 12 }}>
-        <Input value={input} onChange={setInput} placeholder="输入消息..." clearable style={{ flex: 1 }} />
-        <Button color="primary" onClick={send}>发送</Button>
-      </div>
+      {orderStatus !== 'Delivered' && (
+        <div style={{ display: 'flex', gap: 8, paddingTop: 12 }}>
+          <Input value={input} onChange={setInput} placeholder="输入消息..." clearable style={{ flex: 1 }} />
+          <Button color="primary" onClick={send}>发送</Button>
+        </div>
+      )}
     </div>
   );
 }

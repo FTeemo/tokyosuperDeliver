@@ -1,4 +1,4 @@
-const API_BASE_URL = 'http://localhost:3000/api/v1';
+const API_BASE_URL = (import.meta?.env?.VITE_API_BASE_URL || 'https://backend.nabitgao.com:8033/api/v1');
 
 class ApiService {
   constructor() {
@@ -22,14 +22,35 @@ class ApiService {
     };
   }
 
-  async registerPushToken(deviceToken) {
+  async uploadPushToken(deviceToken, pushEnv) {
+    const envVal = pushEnv || (import.meta?.env?.VITE_PUSH_ENV || 'development');
+    console.log('uploadPushToken:start', { deviceToken, pushEnv: envVal });
     const response = await fetch(`${API_BASE_URL}/rider/push/register`, {
       method: 'POST',
       headers: this.getAuthHeaders(),
-      body: JSON.stringify({ deviceToken })
+      body: JSON.stringify({ deviceToken, pushEnv: envVal })
     });
     if (!response.ok) {
-      throw new Error('注册设备Token失败');
+      console.log('uploadPushToken:fail', { status: response.status });
+      throw new Error('上传设备Token失败');
+    }
+    const data = await response.json();
+    console.log('uploadPushToken:ok', data);
+    return data;
+  }
+
+  async registerPushToken(deviceToken, pushEnv) {
+    return this.uploadPushToken(deviceToken, pushEnv);
+  }
+
+  async updateLocation(latitude, longitude) {
+    const response = await fetch(`${API_BASE_URL}/rider/location/update`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(),
+      body: JSON.stringify({ latitude, longitude })
+    });
+    if (!response.ok) {
+      throw new Error('位置上报失败');
     }
     return await response.json();
   }

@@ -10,6 +10,7 @@ const mongoose_1 = __importDefault(require("mongoose"));
 const riderRoutes_1 = __importDefault(require("./routes/riderRoutes"));
 const trackingRoutes_1 = __importDefault(require("./routes/trackingRoutes"));
 const testRoutes_1 = __importDefault(require("./testRoutes"));
+const adminRoutes_1 = __importDefault(require("./admin/adminRoutes"));
 const websocketServer_1 = require("./websocket/websocketServer");
 const dotenv_1 = __importDefault(require("dotenv"));
 // 加载环境变量
@@ -37,7 +38,7 @@ const start = async () => {
         await mongoose_1.default.connect(mongoUri);
         console.log('MongoDB连接成功');
         const apnsMissing = ['APNS_KEY_ID', 'APNS_TEAM_ID', 'APNS_BUNDLE_ID', 'APNS_PRIVATE_KEY'].filter((k) => !process.env[k]);
-        const apnsEnv = (process.env.APNS_ENV || 'sandbox').toLowerCase();
+        const apnsEnv = 'sandbox';
         if (apnsMissing.length > 0) {
             app.log.warn({ apnsMissing }, 'APNs未启用');
         }
@@ -48,6 +49,7 @@ const start = async () => {
         app.register(riderRoutes_1.default);
         app.register(trackingRoutes_1.default);
         app.register(testRoutes_1.default);
+        app.register(adminRoutes_1.default);
         // 基础路由
         app.get('/', async (request, reply) => {
             return { message: 'Driver Location Backend Service' };

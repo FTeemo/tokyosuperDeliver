@@ -9,7 +9,7 @@ const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const JWT_SECRET = process.env.JWT_SECRET || 'driver_location_secret_key';
 // 生成token
 const generateToken = (riderId) => {
-    return jsonwebtoken_1.default.sign({ riderId }, JWT_SECRET, { expiresIn: '24h' });
+    return jsonwebtoken_1.default.sign({ riderId }, JWT_SECRET, { expiresIn: '72h' });
 };
 exports.generateToken = generateToken;
 // 验证token

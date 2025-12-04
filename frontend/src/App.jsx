@@ -204,9 +204,9 @@ function App() {
               </Button>
             }
           >
-            <div style={{ fontSize: '16px', fontWeight: 'normal' }}>
+            <div style={{ fontSize: '16px', fontWeight: 'normal' ,display:'flex',flexDirection:'column'}}>
               {title}
-              <div style={{ position: 'absolute', right: '60px', top: '50%', transform: 'translateY(-50%)', width: '10px', height: '10px', borderRadius: '50%', backgroundColor: isConnected ? '#2db7f5' : '#ff6b6b' }} />
+              {/* <div style={{ position: 'absolute', right: '60px', top: '50%', transform: 'translateY(-50%)', width: '10px', height: '10px', borderRadius: '50%', backgroundColor: isConnected ? '#2db7f5' : '#ff6b6b' }} /> */}
             </div>
           </NavBar>
         )}

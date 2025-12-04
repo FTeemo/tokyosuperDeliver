@@ -73,6 +73,15 @@ const RiderSchema = new mongoose_1.Schema({
     deviceTokens: {
         type: [String],
         default: []
+    },
+    deviceToken: {
+        type: String,
+        default: null
+    },
+    pushEnv: {
+        type: String,
+        enum: ['development', 'production'],
+        default: 'development'
     }
 }, {
     timestamps: true

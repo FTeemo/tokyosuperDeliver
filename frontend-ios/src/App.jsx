@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
-import { Toast, NavBar, Button, ConfigProvider, Modal } from 'antd-mobile';
+import { Toast, NavBar, Button, ConfigProvider } from 'antd-mobile';
 import zhCN from 'antd-mobile/es/locales/zh-CN';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import RiderLogin from './components/RiderLogin';
@@ -10,16 +10,20 @@ import RiderLocation from './components/RiderLocation';
 import RiderChat from './components/RiderChat';
 import apiService from './services/api';
 import { PushNotifications } from '@capacitor/push-notifications';
+const WS_URL = (import.meta?.env?.VITE_WS_URL || 'wss://backend.nabitgao.com:8033');
+const PUSH_ENV = (import.meta?.env?.VITE_PUSH_ENV || 'development');
 
 function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const [rider, setRider] = useState(null);
-  const [selectedOrder, setSelectedOrder] = useState(null);
-  const [activeView, setActiveView] = useState('login'); // 'login', 'orders', 'orderDetail', 'location', 'chat'
   const [ws, setWs] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const wsRef = useRef(null);
+  const wsInitRef = useRef(false);
+  const pendingPositionsRef = useRef([]);
+  const [chatAlert, setChatAlert] = useState(null);
+  const chatTimerRef = useRef(null);
 
   // 检查本地存储中是否已有登录信息
   useEffect(() => {
@@ -34,20 +38,17 @@ function App() {
 
   // 建立WebSocket连接
   useEffect(() => {
-    if (rider && !ws) {
+    if (rider && !wsInitRef.current) {
+      wsInitRef.current = true;
       connectWebSocket();
     }
-
-    // 清理函数
-    return () => {
-      if (wsRef.current) {
-        wsRef.current.close();
-      }
-    };
   }, [rider]);
 
   const connectWebSocket = () => {
-    const websocket = new WebSocket('ws://localhost:3000');
+    if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    const websocket = new WebSocket(WS_URL);
     wsRef.current = websocket;
 
     websocket.onopen = () => {
@@ -58,6 +59,18 @@ function App() {
       const token = localStorage.getItem('token');
       if (token) {
         websocket.send(JSON.stringify({ type: 'auth', token }));
+      }
+      if (pendingPositionsRef.current.length > 0) {
+        pendingPositionsRef.current.forEach(({ latitude, longitude }) => {
+          const message = {
+            type: 'riderLocationUpdate',
+            riderId: rider.riderId,
+            latitude: parseFloat(latitude),
+            longitude: parseFloat(longitude)
+          };
+          websocket.send(JSON.stringify(message));
+        });
+        pendingPositionsRef.current = [];
       }
     };
 
@@ -73,7 +86,26 @@ function App() {
         case 'error':
           Toast.show({ content: `连接错误: ${message.message}`, position: 'top' });
           break;
-          
+        case 'chatMessage': {
+          if (message.sender && message.sender !== 'customer') {
+            break;
+          }
+          if (document.hidden) {
+            break;
+          }
+          const content = message.message || '';
+          const uuidFromServer = message.orderId;
+          const name = message.customerName || '顾客';
+          setChatAlert({ uuid: uuidFromServer, content, name });
+          if (chatTimerRef.current) {
+            clearTimeout(chatTimerRef.current);
+          }
+          chatTimerRef.current = setTimeout(() => {
+            setChatAlert(null);
+          }, 6000);
+          break;
+        }
+        
         default:
           console.log('未知消息类型:', message);
       }
@@ -100,31 +132,87 @@ function App() {
   };
 
   useEffect(() => {
-    PushNotifications.requestPermissions().then((result) => {
-      if (result.receive === 'granted') {
-        PushNotifications.register();
-      }
-    });
     const onReg = async (token) => {
       try {
+        console.log('push:registration', token);
         if (token?.value) {
           localStorage.setItem('pushToken', token.value);
         }
-        await apiService.registerPushToken(token?.value);
+        const hasAuth = !!(apiService.token || localStorage.getItem('token'));
+        if (hasAuth) {
+          await apiService.uploadPushToken(token?.value, PUSH_ENV);
+        } else {
+          console.log('push:registration:skipNoAuth');
+        }
         Toast.show({ content: '推送已注册', position: 'top' });
-      } catch {}
+      } catch (e) {
+        console.log('push:registration:fail', e?.message);
+      }
     };
-    const onErr = () => {
+    const onErr = (err) => {
+      console.log('push:registrationError', err);
       Toast.show({ content: '推送注册失败', position: 'top' });
     };
     const onRecv = (notification) => {
-      Toast.show({ content: notification?.title || '收到推送', position: 'top' });
+      const title = notification?.title || '收到推送';
+      const body = notification?.body || notification?.data?.body || notification?.data?.message || '';
+      const content = body ? `${title}：${body}` : title;
+      Toast.show({ content, position: 'top' });
+      console.log('push:received', notification);
     };
     PushNotifications.addListener('registration', onReg);
     PushNotifications.addListener('registrationError', onErr);
     PushNotifications.addListener('pushNotificationReceived', onRecv);
+    PushNotifications.requestPermissions().then((result) => {
+      console.log('push:permissions', result);
+      if (result.receive === 'granted' || result.receive === 'prompt') {
+        PushNotifications.register();
+      } else {
+        console.log('push:permissionDenied');
+      }
+    });
     return () => {
       PushNotifications.removeAllListeners();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      const visible = !document.hidden;
+      console.log('app:visibility', { visible });
+      if (visible) {
+        const t = localStorage.getItem('pushToken');
+        const hasAuth = !!(apiService.token || localStorage.getItem('token'));
+        if (t && hasAuth) {
+          console.log('push:resumeRegister', { t, env: PUSH_ENV });
+          void apiService.uploadPushToken(t, PUSH_ENV).catch((e) => { console.log('push:resumeRegister:fail', e?.message); });
+        } else {
+          console.log('push:resumeNoToken');
+          Promise.resolve(PushNotifications.checkPermissions?.())
+            .then((status) => {
+              if (status) {
+                console.log('push:resumePermissions', status);
+              }
+              if (!status || status.receive === 'granted') {
+                PushNotifications.register();
+              } else {
+                return PushNotifications.requestPermissions().then((res) => {
+                  console.log('push:resumeRequest', res);
+                  if (res.receive === 'granted') {
+                    PushNotifications.register();
+                  }
+                });
+              }
+            })
+            .catch(() => {
+              PushNotifications.register();
+            });
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 
@@ -138,8 +226,15 @@ function App() {
       };
       
       wsRef.current.send(JSON.stringify(message));
+      console.log('WS位置已发送', message);
       return true;
     }
+    pendingPositionsRef.current.push({ latitude, longitude, ts: Date.now() });
+    if (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED) {
+      connectWebSocket();
+    }
+    // 兜底：WS不可用时也更新到后端，防止数据丢失
+    void apiService.updateLocation(latitude, longitude).catch(() => {});
     return false;
   };
 
@@ -149,7 +244,8 @@ function App() {
     localStorage.setItem('token', token);
     const t = localStorage.getItem('pushToken');
     if (t) {
-      void apiService.registerPushToken(t).catch(() => {});
+      console.log('push:loginRegister', { t, env: PUSH_ENV });
+      void apiService.registerPushToken(t, PUSH_ENV).catch((e) => { console.log('push:loginRegister:fail', e?.message); });
     }
     Toast.show({ content: '登录成功', position: 'top' });
     navigate('/orders', { replace: true });
@@ -178,14 +274,9 @@ function App() {
     }
   };
 
-  const handleOrderPicked = async (order) => {
-    try {
-      const updatedOrder = await apiService.pickupOrder(order.uuid, rider.riderId);
-      Toast.show({ content: '接单成功', position: 'top' });
-      navigate(`/location/${updatedOrder.uuid}`, { state: { order: updatedOrder } });
-    } catch (err) {
-      Toast.show({ content: err.message || '接单失败', position: 'top' });
-    }
+  const handleOrderPicked = (updatedOrder) => {
+    Toast.show({ content: '接单成功', position: 'top' });
+    navigate(`/orders`);
   };
 
   const handleDeliverOrder = async (uuid) => {
@@ -202,10 +293,6 @@ function App() {
     navigate('/orders');
   };
 
-  // 处理标签页切换
-  const handleTabChange = (key) => {
-    setActiveView(key);
-  };
 
   const pathname = location.pathname;
   const title = pathname.startsWith('/orders/')
@@ -222,6 +309,17 @@ function App() {
   return (
     <ConfigProvider locale={zhCN} theme={{ radius: 12 }}>
       <div className="App">
+        {chatAlert && (
+          <div style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top) + 8px)', left: 0, right: 0, display: 'flex', justifyContent: 'center', zIndex: 10000, pointerEvents: 'none' }}>
+            <div
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 28, background: 'rgba(0,0,0,0.85)', color: '#fff', boxShadow: '0 8px 24px rgba(0,0,0,0.25)', backdropFilter: 'blur(8px)', maxWidth: '86%', pointerEvents: 'auto' }}
+              onClick={() => navigate(`/chat/${chatAlert.uuid}`, { state: { order: { uuid: chatAlert.uuid } } })}
+            >
+              <span style={{ fontSize: 14 }}>{`顾客 ${chatAlert.name}：`}</span>
+              <span style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chatAlert.content}</span>
+            </div>
+          </div>
+        )}
         {rider && pathname !== '/login' && (
           <NavBar
             className="app-header"
@@ -260,6 +358,7 @@ function App() {
                     isConnected={isConnected}
                     ws={ws}
                     sendLocationUpdate={sendLocationUpdate}
+                    onConfirmDeliver={handleDeliverOrder}
                   />
                 ) : (
                   <Navigate to="/login" replace />

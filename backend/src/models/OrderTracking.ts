@@ -7,6 +7,7 @@ export interface IOrderTracking extends Document {
   riderId?: string;
   status: 'AwaitingPickup' | 'Delivering' | 'Delivered';
   isKitchenCompleted: boolean;
+  customerName?: string;
   recipientAddress: string;
   itemsSummary: string;
   orderTotal: number;
@@ -48,6 +49,9 @@ const OrderTrackingSchema: Schema = new Schema({
   isKitchenCompleted: { 
     type: Boolean, 
     required: true 
+  },
+  customerName: {
+    type: String
   },
   recipientAddress: { 
     type: String, 

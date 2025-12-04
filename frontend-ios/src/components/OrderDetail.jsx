@@ -14,9 +14,13 @@ const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
         
         try {
           const updatedOrder = await apiService.pickupOrder(order.uuid, riderId);
+          if (!updatedOrder || updatedOrder.error || updatedOrder.status !== 'Delivering' || updatedOrder.uuid !== order.uuid) {
+            Toast.show({ content: (updatedOrder && updatedOrder.error) || '接单失败', position: 'top' });
+            return;
+          }
           onOrderPicked(updatedOrder);
         } catch (err) {
-          Toast.show({ content: err.message || '接单失败', position: 'top' });
+          Toast.show({ content: (err && err.message) || '接单失败', position: 'top' });
         } finally {
           setLoading(false);
         }

@@ -123,9 +123,15 @@ async function riderRoutes(fastify) {
             if (!order) {
                 return reply.status(404).send({ error: '订单未找到或已被接单' });
             }
-            // 更新骑手订单映射并通知状态变化
-            index_1.websocketService.updateRiderOrders(riderId, uuid);
-            index_1.websocketService.notifyOrderStatus(order);
+            // 更新骑手订单映射并通知状态变化（不影响接单成功返回）
+            try {
+                index_1.websocketService.updateRiderOrders(riderId, uuid);
+                index_1.websocketService.notifyOrderStatus(order);
+            }
+            catch (e) {
+                console.log(e);
+                request.log?.warn('notify order status failed');
+            }
             return order;
         }
         catch (error) {
@@ -154,19 +160,48 @@ async function riderRoutes(fastify) {
     });
     fastify.post('/api/v1/rider/push/register', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
         try {
-            const { deviceToken } = request.body;
+            const { deviceToken, pushEnv } = request.body;
             const tokenRiderId = request.riderId;
+            request.log.info({ tokenRiderId, deviceToken, pushEnv }, 'push register start');
             if (!deviceToken || deviceToken.length < 10) {
+                request.log.warn('invalid device token');
                 return reply.status(400).send({ error: '无效的设备token' });
             }
-            const rider = await Rider_1.default.findOneAndUpdate({ riderId: tokenRiderId }, { $addToSet: { deviceTokens: deviceToken } }, { new: true });
+            const update = { $set: { deviceToken } };
+            if (pushEnv) {
+                update.$set.pushEnv = pushEnv;
+            }
+            const rider = await Rider_1.default.findOneAndUpdate({ riderId: tokenRiderId }, update, { new: true });
             if (!rider) {
+                request.log.warn('rider not found');
                 return reply.status(404).send({ error: '骑手未找到' });
             }
+            request.log.info({ riderId: rider.riderId, deviceToken: rider.deviceToken, pushEnv: rider.pushEnv }, 'push register ok');
             return { ok: true };
         }
         catch (error) {
+            request.log.error({ err: String(error) }, 'push register error');
             return reply.status(500).send({ error: '注册失败' });
+        }
+    });
+    fastify.post('/api/v1/rider/location/update', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
+        try {
+            const { latitude, longitude } = request.body;
+            const tokenRiderId = request.riderId;
+            if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+                return reply.status(400).send({ error: '无效的坐标' });
+            }
+            await Rider_1.default.updateOne({ riderId: tokenRiderId }, {
+                $set: {
+                    currentLocation: { type: 'Point', coordinates: [longitude, latitude] },
+                    locationUpdatedAt: new Date()
+                }
+            });
+            return { ok: true };
+        }
+        catch (error) {
+            console.error('更新骑手位置错误:', error);
+            return reply.status(500).send({ error: '更新失败' });
         }
     });
 }

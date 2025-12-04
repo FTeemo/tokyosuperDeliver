@@ -1,16 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
-import { List, Card, Button, Toast, PullToRefresh, DotLoading } from 'antd-mobile';
+import { registerPlugin } from '@capacitor/core';
+const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
+import { List, Card, Button, Toast, PullToRefresh, DotLoading, Dialog } from 'antd-mobile';
 import apiService from '../services/api';
 
-const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendLocationUpdate, ws }) => {
+const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendLocationUpdate, ws, onConfirmDeliver }) => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [locationLoading, setLocationLoading] = useState(false);
   const [error, setError] = useState('');
   const [position, setPosition] = useState(null);
   const [locationError, setLocationError] = useState('');
+  const bgWatchIdRef = useRef(null);
   const locationIntervalRef = useRef(null);
+  const fgWatchIdRef = useRef(null);
+  const lastPosRef = useRef(null);
+  const needOpenSettingsRef = useRef(false);
 
   // ✅ 获取可接订单
   const fetchAvailableOrders = async () => {
@@ -19,6 +25,13 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
       setError('');
       const data = await apiService.getAvailableOrders();
       setOrders(data);
+      try {
+        const map = {};
+        for (const o of data) {
+          if (o && o.orderId) map[o.orderId] = o.uuid;
+        }
+        localStorage.setItem('orderIdMap', JSON.stringify(map));
+      } catch {}
     } catch (err) {
       setError(err.message || '获取订单失败');
       Toast.show({ content: err.message || '获取订单失败', position: 'top' });
@@ -46,24 +59,142 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
     console.error('地理定位错误:', error);
   };
 
-  // ✅ 启动每秒上报位置
-  const startLocationReporting = async () => {
+  // ✅ 启动后台持续上报位置
+  const startBackgroundLocation = async () => {
+    if (bgWatchIdRef.current) {
+      await BackgroundGeolocation.removeWatcher({ id: bgWatchIdRef.current });
+      bgWatchIdRef.current = null;
+    }
+    bgWatchIdRef.current = await BackgroundGeolocation.addWatcher(
+      {
+        requestPermissions: true,
+        stale: false,
+        distanceFilter: 10,
+        backgroundTitle: '定位中',
+        backgroundMessage: '为了配送需要持续定位'
+      },
+      async (location, error) => {
+        if (error) {
+          if (error.code === 'NOT_AUTHORIZED') {
+            needOpenSettingsRef.current = true;
+            if (!document.hidden) {
+              Dialog.show({
+                content: '需要开启“始终允许位置”以在后台持续定位',
+                actions: [{ key: 'cancel', text: '取消' }, { key: 'settings', text: '设置' }],
+                onAction: (action) => {
+                  if (action.key === 'settings') {
+                    BackgroundGeolocation.openSettings().then(() => { needOpenSettingsRef.current = false; }).catch(() => {
+                      Toast.show({ content: '请在系统设置中开启“始终允许位置”', position: 'top' });
+                    });
+                  }else if (action.key === 'cancel') {
+                    Dialog.hide();
+                  }
+                }
+              });
+            }
+          }
+          return;
+        }
+        if (!location) return;
+        const { latitude, longitude } = location;
+        setPosition({ coords: { latitude, longitude } });
+        setLocationError('');
+        // 后台：优先WS，失败则兜底REST
+        if (!sendLocationUpdate(latitude, longitude)) {
+          try { await apiService.updateLocation(latitude, longitude); } catch {}
+        }
+      }
+    );
+  };
+
+  const stopBackgroundLocation = async () => {
+    if (bgWatchIdRef.current) {
+      await BackgroundGeolocation.removeWatcher({ id: bgWatchIdRef.current });
+      bgWatchIdRef.current = null;
+    }
+  };
+
+  // ✅ 前台每3秒通过WS上报
+  const startForegroundInterval = () => {
     if (locationIntervalRef.current) {
       clearInterval(locationIntervalRef.current);
     }
     locationIntervalRef.current = setInterval(async () => {
       try {
-        const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000 });
-        const { latitude, longitude } = pos.coords;
-        setPosition(pos);
-        setLocationError('');
-        if (isConnected) {
-          sendLocationUpdate(latitude, longitude);
+        const coords = lastPosRef.current;
+        if (coords && typeof coords.latitude === 'number' && typeof coords.longitude === 'number') {
+          const { latitude, longitude } = coords;
+          const ok = sendLocationUpdate(latitude, longitude);
+          console.log('前台WS发送', ok, latitude, longitude);
+          setLocationError('');
+        } else {
+          const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 6000 });
+          if (pos && pos.coords) {
+            lastPosRef.current = pos.coords;
+            setPosition(pos);
+            setLocationError('');
+            const { latitude, longitude } = pos.coords;
+            const ok = sendLocationUpdate(latitude, longitude);
+            console.log('前台WS发送', ok, latitude, longitude);
+          }
         }
       } catch (error) {
         setLocationError('获取位置失败');
       }
-    }, 5000);
+    }, 3000);
+  };
+
+  const stopForegroundInterval = () => {
+    if (locationIntervalRef.current) {
+      clearInterval(locationIntervalRef.current);
+      locationIntervalRef.current = null;
+    }
+  };
+
+  const startForegroundWatch = async () => {
+    if (fgWatchIdRef.current) {
+      await Geolocation.clearWatch({ id: fgWatchIdRef.current });
+      fgWatchIdRef.current = null;
+    }
+    try {
+      fgWatchIdRef.current = await Geolocation.watchPosition({ enableHighAccuracy: true }, (pos) => {
+        if (pos && pos.coords) {
+          lastPosRef.current = pos.coords;
+          setPosition(pos);
+          setLocationError('');
+        }
+      });
+    } catch {}
+  };
+
+  const stopForegroundWatch = async () => {
+    if (fgWatchIdRef.current) {
+      await Geolocation.clearWatch({ id: fgWatchIdRef.current });
+      fgWatchIdRef.current = null;
+    }
+  };
+
+  const sendOnce = async () => {
+    try {
+      const coords = lastPosRef.current;
+      if (coords && typeof coords.latitude === 'number' && typeof coords.longitude === 'number') {
+        const ok = sendLocationUpdate(coords.latitude, coords.longitude);
+        if (!ok) {
+          await apiService.updateLocation(coords.latitude, coords.longitude);
+        }
+        return;
+      }
+      const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 });
+      if (pos && pos.coords) {
+        lastPosRef.current = pos.coords;
+        setPosition(pos);
+        setLocationError('');
+        const ok = sendLocationUpdate(pos.coords.latitude, pos.coords.longitude);
+        if (!ok) {
+          await apiService.updateLocation(pos.coords.latitude, pos.coords.longitude);
+        }
+      }
+    } catch {}
   };
 
   // ✅ 初始化加载订单
@@ -71,15 +202,54 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
     fetchAvailableOrders();
   }, []);
 
-  // ✅ 当 isConnected 改变或刷新页面后，自动恢复位置上报
+  // ✅ 根据前后台状态切换：前台每3秒WS，后台插件+REST兜底
   useEffect(() => {
-    startLocationReporting();
-    return () => {
-      if (locationIntervalRef.current) {
-        clearInterval(locationIntervalRef.current);
+    if (document.hidden) {
+      stopForegroundInterval();
+      stopForegroundWatch();
+      startBackgroundLocation();
+    } else {
+      stopBackgroundLocation();
+      startForegroundWatch();
+      startForegroundInterval();
+      void sendOnce();
+    }
+    const onVis = () => {
+      if (document.hidden) {
+        stopForegroundInterval();
+        stopForegroundWatch();
+        startBackgroundLocation();
+      } else {
+        stopBackgroundLocation();
+        startForegroundWatch();
+        startForegroundInterval();
+        void sendOnce();
+        if (needOpenSettingsRef.current) {
+          Dialog.show({
+            content: '需要开启“始终允许位置”以在后台持续定位',
+            actions: [{ key: 'cancel', text: '取消' }, { key: 'settings', text: '设置' }],
+            onAction: (action) => {
+              if (action.key === 'settings') {
+                BackgroundGeolocation.openSettings().then(() => { needOpenSettingsRef.current = false; }).catch(() => {
+                  Toast.show({ content: '请在系统设置中开启“始终允许位置”', position: 'top' });
+                });
+              }else if (action.key === 'cancel') {
+                Dialog.hide();
+              }
+            }
+          });
+        }
       }
     };
-  }, [isConnected]); // ← 当连接状态变化或刷新时会重新启动
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      stopForegroundInterval();
+      stopForegroundWatch();
+      stopBackgroundLocation();
+    };
+    // 依赖isConnected使WS重连后仍可持续上报
+  }, [isConnected]);
 
   // ✅ 监听服务端订单通知（厨房完成、状态变更）
   useEffect(() => {
@@ -144,6 +314,20 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
   const pendingOrders = orders.filter(order => order.status === 'AwaitingPickup');
   const deliveringOrders = orders.filter(order => order.status === 'Delivering');
 
+  const joinedChatRef = useRef(new Set());
+
+  useEffect(() => {
+    if (!ws) return;
+    for (const o of deliveringOrders) {
+      if (o?.uuid && !joinedChatRef.current.has(o.uuid)) {
+        try {
+          ws.send(JSON.stringify({ type: 'fetchChatHistory', orderId: o.uuid }));
+          joinedChatRef.current.add(o.uuid);
+        } catch {}
+      }
+    }
+  }, [ws, deliveringOrders]);
+
   return (
     <div className="orders-container">
       <div style={{ padding: '12px', backgroundColor: 'white', marginBottom: '12px', borderRadius: '12px' }}>
@@ -185,7 +369,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         refreshing={loading}
       >
         {/* 待接单订单 */}
-        <List header={`待接单 (${pendingOrders.length})`}>
+        <List header={`待接单 (${pendingOrders.length})`} style={{ marginBottom: '12px'}}>
           {pendingOrders.length === 0 ? (
             <div style={{ padding: '24px', textAlign: 'center', color: '#999' }}>
               暂无待接单订单
@@ -281,13 +465,22 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                   </div>
                 </div>
                 
-                <div className="order-actions">
+                <div className="order-actions" style={{ display: 'flex', gap: 8 }}>
                   <Button 
-                    block 
-                    color="primary" 
                     size="small"
+                    color="success"
+                    style={{ flex: 1 }}
+                    onClick={() => onConfirmDeliver && onConfirmDeliver(order.uuid)}
                   >
-                    点击与客户聊天
+                    确认送达
+                  </Button>
+                  <Button 
+                    size="small" 
+                    color="primary" 
+                    style={{ flex: 1 }}
+                    onClick={() => onOrderSelect(order)}
+                  >
+                    进入聊天
                   </Button>
                 </div>
               </Card>

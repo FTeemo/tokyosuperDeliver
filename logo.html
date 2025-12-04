@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cozy Nook Logo</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #F5F2EB; /* 暖杏仁白背景，营造纸质与自然的质感 */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: 'Didot', 'Bodoni MT', 'Times New Roman', serif; /* 使用经典的衬线字体体现高端感 */
+    }
+    
+    .logo-container {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    
+    /* 图标设计：极简的拱门造型，象征家的庇护与温馨的角落 */
+    .logo-icon {
+      width: 70px;
+      height: 80px;
+      border: 1.5px solid #4A3B32; /* 深褐咖啡色，稳重且温暖 */
+      border-bottom: none; /* 底部开口，更具空间感 */
+      border-radius: 100px 100px 0 0; /* 拱形 */
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin-bottom: 28px;
+    }
+    
+    /* 图标内部细节：悬浮的柔和圆点，象征灯光或温暖的核心 */
+    .logo-icon::after {
+      content: '';
+      width: 14px;
+      height: 14px;
+      background-color: #C19A6B; /* 哑光金/陶土色，点缀高级感 */
+      border-radius: 50%;
+      margin-top: 10px;
+    }
+
+    /* 底部线条：通过伪元素增加层次，像地平线或桌角 */
+    .logo-icon::before {
+      content: '';
+      position: absolute;
+      bottom: -8px;
+      width: 40px;
+      height: 1.5px;
+      background-color: #4A3B32;
+    }
+
+    .brand-name {
+      font-size: 36px;
+      letter-spacing: 0.12em; /* 宽字间距是奢侈品Logo的常见特征 */
+      color: #4A3B32;
+      font-weight: normal; /* 不使用粗体，保持优雅 */
+      margin: 0;
+      text-transform: uppercase;
+    }
+    
+    .brand-tagline {
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; /* 副标题使用无衬线体形成对比 */
+      font-size: 10px;
+      letter-spacing: 0.35em;
+      color: #8D7B6F; /* 浅暖灰色 */
+      margin-top: 14px;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <div class="logo-container">
+    <div class="logo-icon"></div>
+    <h1 class="brand-name">Cozy Nook</h1>
+    <div class="brand-tagline">Home & Living</div>
+  </div>
+</body>
+</html>

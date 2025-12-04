@@ -5,7 +5,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'driver_location_secret_key';
 
 // 生成token
 export const generateToken = (riderId: string): string => {
-  return jwt.sign({ riderId }, JWT_SECRET, { expiresIn: '24h' });
+  return jwt.sign({ riderId }, JWT_SECRET, { expiresIn: '72h' });
 };
 
 // 验证token

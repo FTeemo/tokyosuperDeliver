@@ -11,6 +11,7 @@ const OrderTracking_1 = __importDefault(require("../models/OrderTracking"));
 const OrderTracking_2 = require("../models/OrderTracking");
 const http2_1 = __importDefault(require("http2"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
+const fs_1 = __importDefault(require("fs"));
 // 存储客户端连接的映射
 // key: uuid, value: WebSocket连接集合
 const locationSubscribers = new Map();
@@ -269,12 +270,25 @@ function setupWebSocketServer(server) {
             }
             // 添加发送者到聊天参与者列表
             orderChatParticipants.get(orderId).add(ws);
-            // 创建完整的聊天消息
+            let customerName = null;
+            try {
+                const byOrder = await OrderTracking_1.default.findOne({ orderId }).select('customerName uuid orderId').lean();
+                if (byOrder && byOrder.customerName)
+                    customerName = byOrder.customerName;
+                if (!customerName) {
+                    const byUuid = await OrderTracking_1.default.findOne({ uuid: orderId }).select('customerName').lean();
+                    if (byUuid && byUuid.customerName)
+                        customerName = byUuid.customerName;
+                }
+            }
+            catch { }
             const fullChatMessage = {
                 type: 'chatMessage',
                 orderId: orderId,
                 message: chatText,
-                timestamp: message.timestamp
+                timestamp: message.timestamp,
+                sender: senderType,
+                customerName: customerName || null
             };
             // 广播消息给所有该订单的聊天参与者
             const participants = orderChatParticipants.get(orderId);
@@ -290,6 +304,25 @@ function setupWebSocketServer(server) {
                 orderId: orderId,
                 message: '消息发送成功'
             }));
+            // 若消息来自顾客，向骑手推送系统通知（后台弹窗）
+            if (senderType === 'customer') {
+                try {
+                    const ot = await OrderTracking_1.default.findOne({ $or: [{ orderId }, { uuid: orderId }] }).select('riderId customerName orderId uuid').lean();
+                    if (ot?.riderId) {
+                        const rider = await Rider_1.default.findOne({ riderId: ot.riderId }).select('deviceToken deviceTokens pushEnv').lean();
+                        const tokens = rider?.deviceToken ? rider.deviceToken : "";
+                        const envSel = rider?.pushEnv || (process.env.APNS_ENV || 'sandbox');
+                        console.log('apns:prepareChatPush', { riderId: ot.riderId, tokens: tokens, env: envSel });
+                        if (tokens !== "") {
+                            await sendApnsEnv(tokens, envSel, `顾客 ${ot.customerName || ''}`, chatText, { type: 'chatMessage', orderId: ot.orderId, uuid: ot.uuid });
+                        }
+                        else {
+                            console.log('apns:skipChatPush', { riderId: ot.riderId });
+                        }
+                    }
+                }
+                catch { }
+            }
         }
         catch (error) {
             console.error('处理聊天消息时出错:', error);
@@ -318,11 +351,28 @@ function setupWebSocketServer(server) {
             return;
         }
         try {
-            // 从数据库获取聊天历史消息（最近20条）
-            const chatHistory = await OrderTracking_2.ChatMessage.find({ orderId })
+            const primary = await OrderTracking_2.ChatMessage.find({ orderId })
                 .sort({ timestamp: -1 })
-                .limit(20)
+                .limit(100)
                 .lean();
+            let merged = primary;
+            const byOrder = await OrderTracking_1.default.findOne({ orderId }).select('uuid orderId').lean();
+            const byUuid = byOrder ? null : await OrderTracking_1.default.findOne({ uuid: orderId }).select('uuid orderId').lean();
+            const altKey = byOrder?.uuid || byUuid?.orderId || null;
+            if (altKey && altKey !== orderId) {
+                const secondary = await OrderTracking_2.ChatMessage.find({ orderId: altKey })
+                    .sort({ timestamp: -1 })
+                    .limit(100)
+                    .lean();
+                const map = new Map();
+                for (const m of [...primary, ...secondary]) {
+                    map.set(String(m._id), m);
+                }
+                merged = Array.from(map.values()).sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+            }
+            else {
+                merged = primary.reverse();
+            }
             // 初始化聊天参与者列表
             if (!orderChatParticipants.has(orderId)) {
                 orderChatParticipants.set(orderId, new Set());
@@ -333,7 +383,7 @@ function setupWebSocketServer(server) {
             ws.send(JSON.stringify({
                 type: 'chatHistory',
                 orderId: orderId,
-                messages: chatHistory.reverse() // 按时间顺序排列
+                messages: merged
             }));
         }
         catch (error) {
@@ -392,7 +442,7 @@ function setupWebSocketServer(server) {
     async function updateRiderOrders(riderId, uuid) {
         try {
             // 更新订单记录中的骑手ID
-            await OrderTracking_1.default.updateOne({ uuid: uuid }, { $set: { riderId: riderId } });
+            await OrderTracking_1.default.updateOne({ uuid: uuid }, { $set: { riderId: riderId, status: 'Delivering' } });
             console.log(`订单 ${uuid} 已关联到骑手 ${riderId}`);
         }
         catch (error) {
@@ -411,6 +461,7 @@ function setupWebSocketServer(server) {
     //     // 广播位置更新到所有订阅者
     //     broadcastLocationUpdate(uuid, latitude, longitude);
     //   });
+    // }
     // }
     return {
         broadcastLocationUpdate,
@@ -433,10 +484,14 @@ function setupWebSocketServer(server) {
                     ws.send(JSON.stringify(payload));
                 }
             });
-            Rider_1.default.find({ status: 'available', deviceTokens: { $exists: true, $ne: [] } }).select('deviceTokens riderId').then(async (rows) => {
-                const tokens = rows.flatMap((r) => r.deviceTokens || []);
-                if (tokens.length > 0) {
-                    await sendApns(tokens, '新订单可接', `订单 ${order.orderId}`, { type: 'orderAvailable', orderId: order.orderId, uuid: order.uuid });
+            Rider_1.default.find({ status: 'available', $or: [{ deviceToken: { $exists: true, $ne: null } }, { deviceTokens: { $exists: true, $ne: [] } }] }).select('deviceToken deviceTokens riderId pushEnv').then(async (rows) => {
+                for (const r of rows) {
+                    const tokenOne = r.deviceToken || (Array.isArray(r.deviceTokens) && r.deviceTokens.length > 0 ? r.deviceTokens[0] : '');
+                    if (tokenOne) {
+                        const envSel = r.pushEnv || (process.env.APNS_ENV || 'sandbox');
+                        console.log('apns:prepareKitchenPush', { riderId: r.riderId, tokenPrefix: tokenOne.slice(0, 12), env: envSel });
+                        await sendApnsEnv(tokenOne, envSel, '新订单可接', `订单 ${order.orderId}`, { type: 'orderAvailable', orderId: order.orderId, uuid: order.uuid });
+                    }
                 }
             });
         },
@@ -456,10 +511,12 @@ function setupWebSocketServer(server) {
                 }
             });
             if (order.riderId) {
-                Rider_1.default.findOne({ riderId: order.riderId }).select('deviceTokens').then(async (r) => {
-                    const tokens = r?.deviceTokens || [];
-                    if (tokens.length > 0) {
-                        await sendApns(tokens, '订单状态更新', `${order.status}`, { type: 'orderStatusUpdate', orderId: order.orderId, uuid: order.uuid });
+                Rider_1.default.findOne({ riderId: order.riderId }).select('deviceToken deviceTokens pushEnv').then(async (r) => {
+                    const tokenOne = r?.deviceToken || (Array.isArray(r?.deviceTokens) && r?.deviceTokens.length > 0 ? r?.deviceTokens[0] : '');
+                    if (tokenOne) {
+                        const envSel = r?.pushEnv || (process.env.APNS_ENV || 'sandbox');
+                        console.log('apns:prepareOrderStatus', { riderId: order.riderId, tokenPrefix: tokenOne.slice(0, 12), env: envSel });
+                        await sendApnsEnv(tokenOne, envSel, '订单状态更新', `${order.status}`, { type: 'orderStatusUpdate', orderId: order.orderId, uuid: order.uuid });
                     }
                 });
             }
@@ -467,27 +524,89 @@ function setupWebSocketServer(server) {
         // onRiderLocationUpdate
     };
 }
-async function sendApns(tokens, title, body, data) {
-    const keyId = process.env.APNS_KEY_ID || '';
-    const teamId = process.env.APNS_TEAM_ID || '';
-    const bundleId = process.env.APNS_BUNDLE_ID || '';
-    const privateKey = process.env.APNS_PRIVATE_KEY || '';
-    const env = (process.env.APNS_ENV || 'sandbox').toLowerCase();
-    if (!keyId || !teamId || !bundleId || !privateKey)
+// 
+async function sendApnsEnv(tokens, envInput, title, body, data) {
+    const keyId = process.env.APNS_KEY_ID;
+    const teamId = process.env.APNS_TEAM_ID;
+    const bundleId = process.env.APNS_BUNDLE_ID;
+    const privateKeyPath = process.env.APNS_PRIVATE_KEY;
+    // -------- Check missing --------
+    const missing = [];
+    if (!keyId)
+        missing.push("APNS_KEY_ID");
+    if (!teamId)
+        missing.push("APNS_TEAM_ID");
+    if (!bundleId)
+        missing.push("APNS_BUNDLE_ID");
+    if (!privateKeyPath)
+        missing.push("APNS_PRIVATE_KEY");
+    if (missing.length > 0) {
+        console.warn("APNS missing env:", missing);
         return;
-    const token = jsonwebtoken_1.default.sign({ iss: teamId, iat: Math.floor(Date.now() / 1000) }, privateKey, { algorithm: 'ES256', header: { alg: 'ES256', kid: keyId } });
-    const host = env === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com';
+    }
+    // -------- Read p8 file safely --------
+    let privateKey = "";
+    try {
+        // privateKey = fs.readFileSync(privateKeyPath, "utf8");
+        privateKey = fs_1.default.readFileSync(privateKeyPath, "utf8");
+        console.log("APNS private key length:", privateKey.length);
+    }
+    catch (e) {
+        console.error("ERROR reading .p8 file:", e);
+        return;
+    }
+    // -------- Fix env --------
+    const env = envInput === "production" ? "production" : "sandbox";
+    let token = "";
+    try {
+        console.log("APNS: start signing JWT");
+        token = jsonwebtoken_1.default.sign({ iss: teamId, iat: Math.floor(Date.now() / 1000) }, privateKey, { algorithm: "ES256", header: { alg: "ES256", kid: keyId } });
+        console.log("APNS: JWT OK:", token.slice(0, 20));
+    }
+    catch (e) {
+        console.error("APNS JWT ERROR:", e);
+        return;
+    }
+    // -------- Connect to APNs --------
+    const host = env === "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
     const client = http2_1.default.connect(`https://${host}`);
-    const payload = JSON.stringify({ aps: { alert: { title, body }, sound: 'default' }, data });
-    await Promise.all(tokens.map(async (t) => {
-        return new Promise((resolve) => {
-            const req = client.request({ ':method': 'POST', ':path': `/3/device/${t}`, 'authorization': `bearer ${token}`, 'apns-topic': bundleId, 'apns-push-type': 'alert', 'content-type': 'application/json' });
-            req.setEncoding('utf8');
-            req.write(payload);
-            req.end();
-            req.on('response', () => resolve());
-            req.on('error', () => resolve());
+    client.on("error", (err) => console.error("APNS client error:", err));
+    const payload = JSON.stringify({
+        aps: { alert: { title, body }, sound: "default" },
+        data
+    });
+    console.log("APNS:send:start", { env, host, bundleId });
+    await new Promise((resolve) => {
+        const req = client.request({
+            ":method": "POST",
+            ":path": `/3/device/${tokens}`,
+            authorization: `bearer ${token}`,
+            "apns-topic": bundleId,
+            "apns-push-type": "alert",
+            "content-type": "application/json",
         });
-    }));
+        req.write(payload);
+        req.end();
+        const chunks = [];
+        req.on("response", (headers) => {
+            console.log("APNS:resp", {
+                token: tokens.slice(0, 12),
+                status: headers[":status"],
+                apnsId: headers["apns-id"],
+            });
+            resolve();
+        });
+        req.on("data", (c) => chunks.push(String(c)));
+        req.on("end", () => {
+            if (chunks.length > 0) {
+                console.log("APNS:respBody", chunks.join(""));
+            }
+        });
+        req.on("error", (err) => {
+            console.error("APNS request error:", err);
+            resolve();
+        });
+    });
     client.close();
+    console.log("APNS:send:end");
 }

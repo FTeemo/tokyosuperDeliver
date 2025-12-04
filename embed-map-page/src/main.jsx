@@ -6,7 +6,7 @@ import App from './App.jsx';
 const rootEl = document.getElementById('app');
 const root = createRoot(rootEl);
 root.render(
-  <BrowserRouter>
+  <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
     <App />
   </BrowserRouter>
 );

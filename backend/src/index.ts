@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import riderRoutes from './routes/riderRoutes';
 import trackingRoutes from './routes/trackingRoutes';
 import testRoutes from './testRoutes';
+import adminRoutes from './admin/adminRoutes';
 import { setupWebSocketServer } from './websocket/websocketServer';
 import dotenv from 'dotenv';
 
@@ -40,7 +41,7 @@ const start = async () => {
     console.log('MongoDB连接成功');
 
     const apnsMissing = ['APNS_KEY_ID','APNS_TEAM_ID','APNS_BUNDLE_ID','APNS_PRIVATE_KEY'].filter((k) => !process.env[k]);
-    const apnsEnv = (process.env.APNS_ENV || 'sandbox').toLowerCase();
+    const apnsEnv = 'sandbox';
     if (apnsMissing.length > 0) {
       app.log.warn({ apnsMissing }, 'APNs未启用');
     } else {
@@ -51,6 +52,7 @@ const start = async () => {
     app.register(riderRoutes);
     app.register(trackingRoutes);
     app.register(testRoutes);
+    app.register(adminRoutes);
 
     // 基础路由
     app.get('/', async (request, reply) => {

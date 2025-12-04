@@ -232,14 +232,24 @@ async function testRoutes(fastify: FastifyInstance) {
                 }
             }
 
-            // 4. 更新厨房完成状态
+            // 4. 厨房完成：直接创建已出餐订单
             async function kitchenComplete() {
                 try {
-                    const uuid = document.getElementById('kitchenCompleteUuid').value;
-                    const data = { orderId: 'TEST_ORDER' }; // 实际应该使用orderId，但这里我们使用uuid
-                    
+                    const randomOrder = ${JSON.stringify(testOrders)}[Math.floor(Math.random() * 3)];
+                    const data = {
+                        orderId: randomOrder.orderId,
+                        recipientAddress: randomOrder.recipientAddress,
+                        itemsSummary: randomOrder.itemsSummary,
+                        orderTotal: randomOrder.orderTotal
+                    };
                     const result = await postRequest('/api/v1/status/kitchen-complete', data);
                     displayResponse('kitchenResponse', result);
+                    if (result.uuid) {
+                        document.getElementById('kitchenCompleteUuid').value = result.uuid;
+                        document.getElementById('pickupUuid').value = result.uuid;
+                        document.getElementById('getLocationUuid').value = result.uuid;
+                        document.getElementById('websocketUuid').value = result.uuid;
+                    }
                 } catch (error) {
                     displayResponse('kitchenResponse', { error: error.message });
                 }

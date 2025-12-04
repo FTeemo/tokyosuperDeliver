@@ -62,6 +62,9 @@ const OrderTrackingSchema = new mongoose_1.Schema({
         type: Boolean,
         required: true
     },
+    customerName: {
+        type: String
+    },
     recipientAddress: {
         type: String,
         required: true
