@@ -2,8 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
 import { Button, Toast, List, Input, DotLoading } from 'antd-mobile';
 import { LocationOutline } from 'antd-mobile-icons';
+import { useTranslation } from 'react-i18next';
 
 const RiderLocation = ({ order, riderId }) => {
+  const { t } = useTranslation();
   const [latitude, setLatitude] = useState(35.6895);
   const [longitude, setLongitude] = useState(139.6917);
   const [ws, setWs] = useState(null);
@@ -20,7 +22,7 @@ const RiderLocation = ({ order, riderId }) => {
     websocket.onopen = () => {
       console.log('WebSocket连接已建立');
       setIsConnected(true);
-      Toast.show({ content: '连接已建立', position: 'top' });
+      Toast.show({ content: t('app.locationService.connected'), position: 'top' });
       
       // 发送认证消息
       const token = localStorage.getItem('token');
@@ -40,12 +42,12 @@ const RiderLocation = ({ order, riderId }) => {
             type: 'subscribe', 
             uuid: order.uuid 
           }));
-          Toast.show({ content: '认证成功', position: 'top' });
+          Toast.show({ content: t('app.login.success'), position: 'top' });
           break;
           
         case 'subscribed':
           console.log(`已订阅订单 ${message.uuid} 的位置更新`);
-          Toast.show({ content: '已订阅位置更新', position: 'top' });
+          // Toast.show({ content: '已订阅位置更新', position: 'top' });
           break;
           
         case 'locationUpdate':
@@ -57,7 +59,7 @@ const RiderLocation = ({ order, riderId }) => {
           break;
           
         case 'error':
-          Toast.show({ content: `错误: ${message.message}`, position: 'top' });
+          Toast.show({ content: `${t('app.locationService.error')}: ${message.message}`, position: 'top' });
           break;
           
         default:
@@ -68,13 +70,13 @@ const RiderLocation = ({ order, riderId }) => {
     websocket.onerror = (error) => {
       console.error('WebSocket错误:', error);
       setIsConnected(false);
-      Toast.show({ content: '连接错误', position: 'top' });
+      Toast.show({ content: t('app.locationService.error'), position: 'top' });
     };
 
     websocket.onclose = () => {
       console.log('WebSocket连接已关闭');
       setIsConnected(false);
-      Toast.show({ content: '连接已断开', position: 'top' });
+      Toast.show({ content: t('app.locationService.disconnected'), position: 'top' });
     };
 
     setWs(websocket);
@@ -85,7 +87,7 @@ const RiderLocation = ({ order, riderId }) => {
         websocket.close();
       }
     };
-  }, [order.uuid]);
+  }, [order.uuid, t]);
 
   const sendLocationUpdate = async () => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -112,46 +114,46 @@ const RiderLocation = ({ order, riderId }) => {
         timestamp: Date.now()
       }]);
       
-      Toast.show({ content: '位置已发送', position: 'top' });
+      Toast.show({ content: t('orders.manualLocationUpdate'), position: 'top' });
       setSending(false);
     } else {
-      Toast.show({ content: '连接未建立', position: 'top' });
+      Toast.show({ content: t('app.locationService.disconnected'), position: 'top' });
     }
   };
 
   return (
     <div className="location-container">
-      <List header="订单信息" style={{ marginBottom: '16px' }}>
+      <List header={t('app.title.orders')} style={{ marginBottom: '16px' }}>
         <List.Item extra={order.orderId}>
-          订单号
+          {t('orders.orderId')}
         </List.Item>
         <List.Item extra={order.recipientAddress} wrap>
-          收货地址
+          {t('orders.recipientAddress')}
         </List.Item>
       </List>
       
-      <List header="位置更新">
+      <List header={t('app.title.location')}>
         <List.Item
           description={
             isConnected ? 
-            <span style={{ color: '#2db7f5' }}>已连接</span> : 
-            <span style={{ color: '#ff6b6b' }}>未连接</span>
+            <span style={{ color: '#2db7f5' }}>{t('app.locationService.connected')}</span> : 
+            <span style={{ color: '#ff6b6b' }}>{t('app.locationService.disconnected')}</span>
           }
         >
-          连接状态
+          {t('location.status')}
         </List.Item>
         
         <List.Item>
           <div style={{ display: 'flex', gap: '12px', flexDirection: 'column' }}>
             <Input
-              placeholder="纬度"
+              placeholder={t('location.latitude')}
               value={latitude}
               onChange={setLatitude}
               type="number"
               step="0.0001"
             />
             <Input
-              placeholder="经度"
+              placeholder={t('location.longitude')}
               value={longitude}
               onChange={setLongitude}
               type="number"
@@ -169,14 +171,14 @@ const RiderLocation = ({ order, riderId }) => {
             disabled={!isConnected}
             size="large"
           >
-            {sending ? <DotLoading color="white" /> : '发送位置更新'}
+            {sending ? <DotLoading color="white" /> : t('location.sendUpdate')}
           </Button>
         </List.Item>
       </List>
       
-      <List header={`位置更新记录 (${locationUpdates.length})`} mode="card" style={{ marginTop: '16px' }}>
+      <List header={`${t('location.history')} (${locationUpdates.length})`} mode="card" style={{ marginTop: '16px' }}>
         {locationUpdates.length === 0 ? (
-          <List.Item>暂无位置更新记录</List.Item>
+          <List.Item>{t('location.noHistory')}</List.Item>
         ) : (
           locationUpdates.slice().reverse().map((update) => (
             <List.Item
@@ -184,11 +186,11 @@ const RiderLocation = ({ order, riderId }) => {
               description={new Date(update.timestamp).toLocaleTimeString()}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>纬度: {update.latitude}</span>
-                <span>经度: {update.longitude}</span>
+                <span>{t('location.latitude')}: {update.latitude}</span>
+                <span>{t('location.longitude')}: {update.longitude}</span>
               </div>
               {update.type === 'sent' && (
-                <div style={{ color: '#1677ff', marginTop: '4px' }}>已发送</div>
+                <div style={{ color: '#1677ff', marginTop: '4px' }}>{t('location.sent')}</div>
               )}
             </List.Item>
           ))

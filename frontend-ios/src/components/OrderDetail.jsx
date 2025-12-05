@@ -1,26 +1,28 @@
 import React, { useState } from 'react';
 import { Button, Toast, Modal, List } from 'antd-mobile';
+import { useTranslation } from 'react-i18next';
 import apiService from '../services/api';
 
 const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
 
   const handlePickup = async () => {
     Modal.confirm({
-      title: '确认接单',
-      content: '您确认要接取此订单吗？',
+      title: t('orders.pickupConfirmTitle'),
+      content: t('orders.pickupConfirmContent'),
       onConfirm: async () => {
         setLoading(true);
         
         try {
           const updatedOrder = await apiService.pickupOrder(order.uuid, riderId);
           if (!updatedOrder || updatedOrder.error || updatedOrder.status !== 'Delivering' || updatedOrder.uuid !== order.uuid) {
-            Toast.show({ content: (updatedOrder && updatedOrder.error) || '接单失败', position: 'top' });
+            Toast.show({ content: (updatedOrder && updatedOrder.error) || t('orders.pickupFailed'), position: 'top' });
             return;
           }
           onOrderPicked(updatedOrder);
         } catch (err) {
-          Toast.show({ content: (err && err.message) || '接单失败', position: 'top' });
+          Toast.show({ content: (err && err.message) || t('orders.pickupFailed'), position: 'top' });
         } finally {
           setLoading(false);
         }
@@ -53,15 +55,15 @@ const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
         alignItems: 'center'
       }}>
         <div onClick={onBack} style={{ fontSize: '16px', color: '#1677ff', display: 'flex', alignItems: 'center' }}>
-          <span style={{ marginRight: '4px' }}>&lt;</span> 返回
+          <span style={{ marginRight: '4px' }}>&lt;</span> {t('app.back')}
         </div>
-        <div style={{ fontSize: '16px', fontWeight: 'bold' }}>订单详情</div>
+        <div style={{ fontSize: '16px', fontWeight: 'bold' }}>{t('app.title.orders')}</div>
         <div style={{ width: '60px', textAlign: 'right' }}>
           <Button size='mini' color='danger' onClick={() => {
              localStorage.removeItem('rider');
              localStorage.removeItem('token');
              window.location.reload();
-          }}>登出</Button>
+          }}>{t('app.logout')}</Button>
         </div>
       </div>
 
@@ -75,19 +77,19 @@ const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
       }}>
         <List style={{ borderRadius: '12px', overflow: 'hidden', marginBottom: '16px' }}>
           <List.Item extra={order.orderId}>
-            订单号
+            {t('orders.orderId')}
           </List.Item>
           <List.Item extra={order.customerName}>
-            客户姓名
+            {t('orders.customerName')}
           </List.Item>
           <List.Item extra={`¥${order.orderTotal}`}>
-            订单总额
+            {t('orders.amount')}
           </List.Item>
           <List.Item extra={order.itemsSummary} wrap>
-            商品详情
+            {t('orders.items')}
           </List.Item>
           <List.Item extra={order.recipientAddress} wrap>
-            收货地址
+            {t('orders.recipientAddress')}
           </List.Item>
         </List>
         
@@ -99,7 +101,7 @@ const OrderDetail = ({ order, riderId, onOrderPicked, onBack }) => {
             onClick={handlePickup}
             size="large"
           >
-            {loading ? '接单中...' : '确认接单'}
+            {loading ? t('orders.pickingUp') : t('orders.confirmPickup')}
           </Button>
         </div>
       </div>

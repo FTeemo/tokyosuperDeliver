@@ -4,8 +4,10 @@ import { registerPlugin } from '@capacitor/core';
 const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
 import { List, Card, Button, Toast, PullToRefresh, DotLoading, Dialog } from 'antd-mobile';
 import apiService from '../services/api';
+import { useTranslation } from 'react-i18next';
 
 const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendLocationUpdate, ws, onConfirmDeliver }) => {
+  const { t } = useTranslation();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [locationLoading, setLocationLoading] = useState(false);
@@ -33,8 +35,8 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         localStorage.setItem('orderIdMap', JSON.stringify(map));
       } catch {}
     } catch (err) {
-      setError(err.message || '获取订单失败');
-      Toast.show({ content: err.message || '获取订单失败', position: 'top' });
+      setError(err.message || t('orders.fetchFailed'));
+      Toast.show({ content: err.message || t('orders.fetchFailed'), position: 'top' });
     } finally {
       setLoading(false);
     }
@@ -44,16 +46,16 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
   const handleLocationError = (error) => {
     switch (error.code) {
       case error.PERMISSION_DENIED:
-        setLocationError('用户拒绝了地理定位请求');
+        setLocationError(t('location.permissionDenied'));
         break;
       case error.POSITION_UNAVAILABLE:
-        setLocationError('位置信息不可用');
+        setLocationError(t('location.unavailable'));
         break;
       case error.TIMEOUT:
-        setLocationError('获取位置信息超时');
+        setLocationError(t('location.timeout'));
         break;
       default:
-        setLocationError('获取位置时发生未知错误');
+        setLocationError(t('location.unknownError'));
         break;
     }
     console.error('地理定位错误:', error);
@@ -69,8 +71,8 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
       {
         requestPermissions: true,
         stale: false,
-        backgroundTitle: '定位中',
-        backgroundMessage: '为了配送需要持续定位'
+        backgroundTitle: t('location.locating'),
+        backgroundMessage: t('location.backgroundMessage')
       },
       async (location, error) => {
         if (error) {
@@ -78,12 +80,12 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
             needOpenSettingsRef.current = true;
             if (!document.hidden) {
               Dialog.show({
-                content: '需要开启“始终允许位置”以在后台持续定位',
-                actions: [{ key: 'cancel', text: '取消' }, { key: 'settings', text: '设置' }],
+                content: t('location.backgroundPermission'),
+                actions: [{ key: 'cancel', text: t('location.cancel') }, { key: 'settings', text: t('location.settings') }],
                 onAction: (action) => {
                   if (action.key === 'settings') {
                     BackgroundGeolocation.openSettings().then(() => { needOpenSettingsRef.current = false; }).catch(() => {
-                      Toast.show({ content: '请在系统设置中开启“始终允许位置”', position: 'top' });
+                      Toast.show({ content: t('location.openSettings'), position: 'top' });
                     });
                   }else if (action.key === 'cancel') {
                     Dialog.hide();
@@ -142,7 +144,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
           }
         }
       } catch (error) {
-        setLocationError('获取位置失败');
+        setLocationError(t('location.fetchFailed'));
       }
     }, 3000);
   };
@@ -225,12 +227,12 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         // 检查权限提示逻辑
         if (needOpenSettingsRef.current) {
           Dialog.show({
-            content: '需要开启“始终允许位置”以在后台持续定位',
-            actions: [{ key: 'cancel', text: '取消' }, { key: 'settings', text: '设置' }],
+            content: t('location.backgroundPermission'),
+            actions: [{ key: 'cancel', text: t('location.cancel') }, { key: 'settings', text: t('location.settings') }],
             onAction: (action) => {
               if (action.key === 'settings') {
                 BackgroundGeolocation.openSettings().then(() => { needOpenSettingsRef.current = false; }).catch(() => {
-                  Toast.show({ content: '请在系统设置中开启“始终允许位置”', position: 'top' });
+                  Toast.show({ content: t('location.openSettings'), position: 'top' });
                 });
               } else if (action.key === 'cancel') {
                 Dialog.hide();
@@ -262,7 +264,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         if (msg.type === 'orderAvailable' || msg.type === 'orderStatusUpdate') {
           fetchAvailableOrders();
           if (msg.type === 'orderAvailable') {
-            Toast.show({ content: `新订单可接：${msg.order.orderId}`, position: 'top' });
+            Toast.show({ content: `${t('orders.newOrder')}: ${msg.order.orderId}`, position: 'top' });
           }
         }
       } catch {}
@@ -274,7 +276,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
   // ✅ 手动上报按钮
   const handleSendLocation = async () => {
     if (!isConnected) {
-      Toast.show({ content: '位置服务未连接', position: 'top' });
+      Toast.show({ content: t('app.locationService.disconnected'), position: 'top' });
       return;
     }
 
@@ -284,7 +286,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
       const { latitude, longitude } = position.coords;
       setPosition(position);
       sendLocationUpdate(latitude, longitude);
-      Toast.show({ content: '已手动上报位置', position: 'top' });
+      Toast.show({ content: t('orders.manualLocationUpdate'), position: 'top' });
     } finally {
       setLocationLoading(false);
     }
@@ -297,9 +299,9 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
 
   const getStatusText = (status) => {
     switch (status) {
-      case 'AwaitingPickup': return '待接单';
-      case 'Delivering': return '配送中';
-      case 'Delivered': return '已送达';
+      case 'AwaitingPickup': return t('orders.status.awaitingPickup');
+      case 'Delivering': return t('orders.status.delivering');
+      case 'Delivered': return t('orders.status.delivered');
       default: return status;
     }
   };
@@ -353,18 +355,18 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <div>位置服务: {isConnected ? '已连接' : '未连接'}</div>
+            <div>{t('app.locationService.connected')}: {isConnected ? t('app.locationService.connected') : t('app.locationService.disconnected')}</div>
             <div style={{ fontSize: '12px', color: '#666' }}>
-              配送员: {riderName || riderId}
+              {t('orders.rider')}: {riderName || riderId}
             </div>
             <div style={{ fontSize: '12px', color: '#666' }}>
-              状态: {isConnected ? 
-                <span style={{ color: '#2db7f5' }}>持续上报中</span> : 
-                <span style={{ color: '#ff6b6b' }}>未连接</span>}
+              {t('location.status')}: {isConnected ? 
+                <span style={{ color: '#2db7f5' }}>{t('app.locationService.reporting')}</span> : 
+                <span style={{ color: '#ff6b6b' }}>{t('app.locationService.disconnected')}</span>}
             </div>
             {position && (
               <div style={{ fontSize: '12px', color: '#666' }}>
-                当前位置: {position.coords.latitude.toFixed(4)}, {position.coords.longitude.toFixed(4)}
+                {t('orders.currentLocation')}: {position.coords.latitude.toFixed(4)}, {position.coords.longitude.toFixed(4)}
               </div>
             )}
             {locationError && (
@@ -379,7 +381,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
             onClick={handleSendLocation}
             loading={locationLoading}
           >
-            {locationLoading ? <DotLoading color="white" /> : '更新位置'}
+            {locationLoading ? <DotLoading color="white" /> : t('orders.updateLocation')}
           </Button>
         </div>
       </div>
@@ -409,12 +411,12 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
               alignItems: 'center'
             }}>
               <div style={{ width: '4px', height: '16px', backgroundColor: '#faad14', marginRight: '8px', borderRadius: '2px' }}></div>
-              待接单 ({pendingOrders.length})
+              {t('orders.status.awaitingPickup')} ({pendingOrders.length})
             </div>
             
           {pendingOrders.length === 0 ? (
             <div style={{ padding: '24px', textAlign: 'center', color: '#999' }}>
-              暂无待接单订单
+              {t('orders.emptyPending')}
             </div>
           ) : (
             pendingOrders.map((order) => (
@@ -425,7 +427,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
               >
                 <div className="order-header">
                   <div>
-                    <div className="order-id">订单号: {order.orderId}</div>
+                    <div className="order-id">{t('orders.orderId')}: {order.orderId}</div>
                     <div className="order-amount">¥{order.orderTotal}</div>
                   </div>
                   <div 
@@ -441,12 +443,12 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                 
                 <div className="order-details">
                   <div className="detail-item">
-                    <span className="detail-label">客户:</span>
+                    <span className="detail-label">{t('orders.customer')}:</span>
                     <span className="detail-value">{order.customerName}</span>
                   </div>
                   
                   <div className="detail-item">
-                    <span className="detail-label">地址:</span>
+                    <span className="detail-label">{t('orders.address')}:</span>
                     <span className="detail-value">{order.recipientAddress}</span>
                   </div>
                 </div>
@@ -457,7 +459,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                     color="primary" 
                     size="small"
                   >
-                    确认接单
+                    {t('orders.confirmPickup')}
                   </Button>
                 </div>
               </Card>
@@ -478,12 +480,12 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
           alignItems: 'center'
         }}>
           <div style={{ width: '4px', height: '16px', backgroundColor: '#1677ff', marginRight: '8px', borderRadius: '2px' }}></div>
-          配送中 ({deliveringOrders.length})
+          {t('orders.status.delivering')} ({deliveringOrders.length})
         </div>
         
           {deliveringOrders.length === 0 ? (
             <div style={{ padding: '24px', textAlign: 'center', color: '#999' }}>
-              暂无配送中订单
+              {t('orders.emptyDelivering')}
             </div>
           ) : (
             deliveringOrders.map((order) => (
@@ -495,7 +497,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
               >
                 <div className="order-header">
                   <div>
-                    <div className="order-id">订单号: {order.orderId}</div>
+                    <div className="order-id">{t('orders.orderId')}: {order.orderId}</div>
                     <div className="order-amount">¥{order.orderTotal}</div>
                   </div>
                   <div 
@@ -511,12 +513,12 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                 
                 <div className="order-details">
                   <div className="detail-item">
-                    <span className="detail-label">客户:</span>
+                    <span className="detail-label">{t('orders.customer')}:</span>
                     <span className="detail-value">{order.customerName}</span>
                   </div>
                   
                   <div className="detail-item">
-                    <span className="detail-label">地址:</span>
+                    <span className="detail-label">{t('orders.address')}:</span>
                     <span className="detail-value">{order.recipientAddress}</span>
                   </div>
                 </div>
@@ -528,7 +530,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                     style={{ flex: 1 }}
                     onClick={() => onConfirmDeliver && onConfirmDeliver(order.uuid)}
                   >
-                    确认送达
+                    {t('orders.confirmDeliver')}
                   </Button>
                   <Button 
                     size="small" 
@@ -536,7 +538,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                     style={{ flex: 1 }}
                     onClick={() => onOrderSelect(order)}
                   >
-                    进入聊天
+                    {t('orders.enterChat')}
                   </Button>
                 </div>
               </Card>

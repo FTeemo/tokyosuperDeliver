@@ -1,3 +1,5 @@
+import i18n from '../i18n';
+
 const API_BASE_URL = (import.meta?.env?.VITE_API_BASE_URL || 'https://backend.nabitgao.com:8033/api/v1');
 
 class ApiService {
@@ -32,7 +34,7 @@ class ApiService {
     });
     if (!response.ok) {
       console.log('uploadPushToken:fail', { status: response.status });
-      throw new Error('上传设备Token失败');
+      throw new Error(i18n.t('api.error.uploadPushToken'));
     }
     const data = await response.json();
     console.log('uploadPushToken:ok', data);
@@ -50,7 +52,7 @@ class ApiService {
       body: JSON.stringify({ latitude, longitude })
     });
     if (!response.ok) {
-      throw new Error('位置上报失败');
+      throw new Error(i18n.t('api.error.updateLocation'));
     }
     return await response.json();
   }
@@ -66,7 +68,7 @@ class ApiService {
     });
 
     if (!response.ok) {
-      throw new Error('登录失败');
+      throw new Error(i18n.t('api.error.login'));
     }
 
     const data = await response.json();
@@ -84,9 +86,9 @@ class ApiService {
     if (!response.ok) {
       if (response.status === 401) {
         this.removeToken();
-        throw new Error('认证失败，请重新登录');
+        throw new Error(i18n.t('api.error.auth'));
       }
-      throw new Error('获取订单失败');
+      throw new Error(i18n.t('api.error.fetchOrders'));
     }
 
     return await response.json();
@@ -103,9 +105,9 @@ class ApiService {
     if (!response.ok) {
       if (response.status === 401) {
         this.removeToken();
-        throw new Error('认证失败，请重新登录');
+        throw new Error(i18n.t('api.error.auth'));
       }
-      throw new Error('接单失败');
+      throw new Error(i18n.t('api.error.pickupOrder'));
     }
 
     return await response.json();
@@ -122,9 +124,9 @@ class ApiService {
     if (!response.ok) {
       if (response.status === 401) {
         this.removeToken();
-        throw new Error('认证失败，请重新登录');
+        throw new Error(i18n.t('api.error.auth'));
       }
-      throw new Error('标记送达失败');
+      throw new Error(i18n.t('api.error.deliverOrder'));
     }
 
     return await response.json();

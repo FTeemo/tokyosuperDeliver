@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Button, Toast, Input } from 'antd-mobile';
 import { SendOutline } from 'antd-mobile-icons';
+import { useTranslation } from 'react-i18next';
 
 const RiderChat = ({ order, riderId, ws, isConnected, onBack }) => {
+  const { t } = useTranslation();
   const [chatMessages, setChatMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
   const [chatHistoryLoaded, setChatHistoryLoaded] = useState(false);
@@ -96,7 +98,7 @@ const RiderChat = ({ order, riderId, ws, isConnected, onBack }) => {
       }]);
       ws.send(JSON.stringify(message));
     } else {
-      Toast.show({ content: '连接未建立', position: 'top' });
+      Toast.show({ content: t('app.locationService.disconnected'), position: 'top' });
     }
   };
 
@@ -113,9 +115,9 @@ const RiderChat = ({ order, riderId, ws, isConnected, onBack }) => {
     <div className="chat-container">
       <div className="chat-messages">
         {!chatHistoryLoaded ? (
-          <div className="chat-empty">加载聊天记录...</div>
+          <div className="chat-empty">{t('chat.loading')}</div>
         ) : chatMessages.length === 0 ? (
-          <div className="chat-empty">暂无聊天记录</div>
+          <div className="chat-empty">{t('chat.empty')}</div>
         ) : (
           chatMessages.map((msg) => (
             <div
@@ -143,7 +145,7 @@ const RiderChat = ({ order, riderId, ws, isConnected, onBack }) => {
         }}
       >
         <Input
-          placeholder="输入消息..."
+          placeholder={t('chat.placeholder')}
           value={newMessage}
           onChange={setNewMessage}
           onKeyPress={handleKeyPress}

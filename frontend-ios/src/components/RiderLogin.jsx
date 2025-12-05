@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { Form, Input, Button, Toast } from 'antd-mobile';
+import { Form, Input, Button, Toast, Selector } from 'antd-mobile';
 import { EyeInvisibleOutline, EyeOutline } from 'antd-mobile-icons';
 import apiService from '../services/api';
+import { useTranslation } from 'react-i18next';
 
 const RiderLogin = ({ onLogin }) => {
+  const { t } = useTranslation();
   const [riderId, setRiderId] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -11,17 +13,16 @@ const RiderLogin = ({ onLogin }) => {
 
   const handleSubmit = async () => {
     if (!riderId || !password) {
-      Toast.show({ content: '请输入骑手ID和密码', position: 'top' });
+      Toast.show({ content: t('app.login.subtitle'), position: 'top' });
       return;
     }
-
-    setLoading(true);
     
+    setLoading(true);
     try {
       const data = await apiService.riderLogin(riderId, password);
       onLogin(data, data.token);
     } catch (err) {
-      Toast.show({ content: err.message || '登录失败', position: 'top' });
+      Toast.show({ content: err.message || t('api.error.login'), position: 'top' });
     } finally {
       setLoading(false);
     }
@@ -30,23 +31,23 @@ const RiderLogin = ({ onLogin }) => {
   return (
     <div className="login-container">
       <div className="login-header">
-        <h2>骑手登录</h2>
-        <p>请输入您的骑手ID和密码</p>
+        <h2>{t('app.login.title')}</h2>
+        <p>{t('app.login.subtitle')}</p>
       </div>
       
       <Form>
-        <Form.Item label="骑手ID" name="riderId">
+        <Form.Item label={t('app.login.riderId')} name="riderId">
           <Input
-            placeholder="请输入骑手ID"
+            placeholder={t('app.login.riderIdPlaceholder')}
             value={riderId}
             onChange={setRiderId}
             clearable
           />
         </Form.Item>
         
-        <Form.Item label="密码" name="password">
+        <Form.Item label={t('app.login.password')} name="password">
           <Input
-            placeholder="请输入密码"
+            placeholder={t('app.login.passwordPlaceholder')}
             value={password}
             onChange={setPassword}
             clearable
@@ -58,7 +59,7 @@ const RiderLogin = ({ onLogin }) => {
             }
           />
         </Form.Item>
-        
+
         <Button 
           block 
           type="submit" 
@@ -67,7 +68,7 @@ const RiderLogin = ({ onLogin }) => {
           onClick={handleSubmit}
           style={{ marginTop: '24px' }}
         >
-          {loading ? '登录中...' : '登录'}
+          {loading ? t('app.login.loggingIn') : t('app.login.loginButton')}
         </Button>
       </Form>
     </div>

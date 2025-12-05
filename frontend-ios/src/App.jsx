@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
 import { Toast, NavBar, Button, ConfigProvider } from 'antd-mobile';
 import zhCN from 'antd-mobile/es/locales/zh-CN';
+import enUS from 'antd-mobile/es/locales/en-US';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import RiderLogin from './components/RiderLogin';
 import AvailableOrders from './components/AvailableOrders';
@@ -10,10 +11,14 @@ import RiderLocation from './components/RiderLocation';
 import RiderChat from './components/RiderChat';
 import apiService from './services/api';
 import { PushNotifications } from '@capacitor/push-notifications';
+import './i18n';
+import { useTranslation } from 'react-i18next';
+
 const WS_URL = (import.meta?.env?.VITE_WS_URL || 'wss://backend.nabitgao.com:8033');
 const PUSH_ENV = (import.meta?.env?.VITE_PUSH_ENV || 'development');
 
 function App() {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const [rider, setRider] = useState(null);
@@ -80,11 +85,11 @@ function App() {
       
       switch (message.type) {
         case 'authSuccess':
-          Toast.show({ content: '位置服务已连接', position: 'top' });
+          Toast.show({ content: t('app.locationService.connected'), position: 'top' });
           break;
           
         case 'error':
-          Toast.show({ content: `连接错误: ${message.message}`, position: 'top' });
+          Toast.show({ content: `${t('app.locationService.error')}: ${message.message}`, position: 'top' });
           break;
         case 'chatMessage': {
           if (message.sender && message.sender !== 'customer') {
@@ -95,7 +100,7 @@ function App() {
           }
           const content = message.message || '';
           const uuidFromServer = message.orderId;
-          const name = message.customerName || '顾客';
+          const name = message.customerName || t('app.customer');
           setChatAlert({ uuid: uuidFromServer, content, name });
           if (chatTimerRef.current) {
             clearTimeout(chatTimerRef.current);
@@ -114,7 +119,7 @@ function App() {
     websocket.onerror = (error) => {
       console.error('WebSocket错误:', error);
       setIsConnected(false);
-      Toast.show({ content: '位置服务连接错误', position: 'top' });
+      Toast.show({ content: t('app.locationService.error'), position: 'top' });
     };
 
     websocket.onclose = () => {
@@ -144,17 +149,17 @@ function App() {
         } else {
           console.log('push:registration:skipNoAuth');
         }
-        Toast.show({ content: '推送已注册', position: 'top' });
+        Toast.show({ content: t('app.push.registered'), position: 'top' });
       } catch (e) {
         console.log('push:registration:fail', e?.message);
       }
     };
     const onErr = (err) => {
       console.log('push:registrationError', err);
-      Toast.show({ content: '推送注册失败', position: 'top' });
+      Toast.show({ content: t('app.push.failed'), position: 'top' });
     };
     const onRecv = (notification) => {
-      const title = notification?.title || '收到推送';
+      const title = notification?.title || t('app.push.received');
       const body = notification?.body || notification?.data?.body || notification?.data?.message || '';
       const content = body ? `${title}：${body}` : title;
       Toast.show({ content, position: 'top' });
@@ -242,12 +247,13 @@ function App() {
     setRider(riderData);
     localStorage.setItem('rider', JSON.stringify(riderData));
     localStorage.setItem('token', token);
-    const t = localStorage.getItem('pushToken');
-    if (t) {
-      console.log('push:loginRegister', { t, env: PUSH_ENV });
-      void apiService.registerPushToken(t, PUSH_ENV).catch((e) => { console.log('push:loginRegister:fail', e?.message); });
+    // Language is determined by system language (i18n.js), ignoring riderData.language
+    const pushToken = localStorage.getItem('pushToken');
+    if (pushToken) {
+      console.log('push:loginRegister', { t: pushToken, env: PUSH_ENV });
+      void apiService.registerPushToken(pushToken, PUSH_ENV).catch((e) => { console.log('push:loginRegister:fail', e?.message); });
     }
-    Toast.show({ content: '登录成功', position: 'top' });
+    Toast.show({ content: t('app.login.success'), position: 'top' });
     navigate('/orders', { replace: true });
   };
 
@@ -262,7 +268,7 @@ function App() {
       setWs(null);
     }
     
-    Toast.show({ content: '已退出登录', position: 'top' });
+    Toast.show({ content: t('app.login.logout'), position: 'top' });
     navigate('/login', { replace: true });
   };
 
@@ -275,17 +281,17 @@ function App() {
   };
 
   const handleOrderPicked = (updatedOrder) => {
-    Toast.show({ content: '接单成功', position: 'top' });
+    Toast.show({ content: t('orders.pickupSuccess'), position: 'top' });
     navigate(`/orders`);
   };
 
   const handleDeliverOrder = async (uuid) => {
     try {
       await apiService.deliverOrder(uuid);
-      Toast.show({ content: '订单已标记为送达', position: 'top' });
+      Toast.show({ content: t('orders.deliveredSuccess'), position: 'top' });
       navigate('/orders');
     } catch (err) {
-      Toast.show({ content: err.message || '标记送达失败', position: 'top' });
+      Toast.show({ content: err.message || t('orders.deliveredFailed'), position: 'top' });
     }
   };
 
@@ -296,19 +302,19 @@ function App() {
 
   const pathname = location.pathname;
   const title = pathname.startsWith('/orders/')
-    ? '订单详情'
+    ? t('app.title.orders')
     : pathname.startsWith('/location/')
-    ? '位置更新'
+    ? t('app.title.location')
     : pathname.startsWith('/chat/')
-    ? '聊天'
+    ? t('app.title.chat')
     : pathname === '/orders'
-    ? '我的订单'
+    ? t('app.title.myOrders')
     : '';
   const isOrderDetail = pathname.startsWith('/orders/') && pathname !== '/orders';
   const showBack = rider && pathname !== '/orders' && pathname !== '/login' && !isOrderDetail;
 
   return (
-    <ConfigProvider locale={zhCN} theme={{ radius: 12 }}>
+    <ConfigProvider locale={i18n.language === 'en' ? enUS : zhCN} theme={{ radius: 12 }}>
       <div className="App">
         {chatAlert && (
           <div style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top) + 8px)', left: 0, right: 0, display: 'flex', justifyContent: 'center', zIndex: 10000, pointerEvents: 'none' }}>
@@ -316,7 +322,7 @@ function App() {
               style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 28, background: 'rgba(0,0,0,0.85)', color: '#fff', boxShadow: '0 8px 24px rgba(0,0,0,0.25)', backdropFilter: 'blur(8px)', maxWidth: '86%', pointerEvents: 'auto' }}
               onClick={() => navigate(`/chat/${chatAlert.uuid}`, { state: { order: { uuid: chatAlert.uuid } } })}
             >
-              <span style={{ fontSize: 14 }}>{`顾客 ${chatAlert.name}：`}</span>
+              <span style={{ fontSize: 14 }}>{`${t('app.customer')} ${chatAlert.name}：`}</span>
               <span style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{chatAlert.content}</span>
             </div>
           </div>
@@ -324,7 +330,7 @@ function App() {
         {rider && pathname !== '/login' && !isOrderDetail && (
           <NavBar
             className="app-header"
-            back={showBack ? '返回' : null}
+            back={showBack ? t('app.back') : null}
             onBack={showBack ? () => navigate(-1) : null}
             right={
               <Button
@@ -333,7 +339,7 @@ function App() {
                 onClick={handleLogout}
                 style={{ '--background-color': '#ff6b6b' }}
               >
-                登出
+                {t('app.logout')}
               </Button>
             }
           >
