@@ -206,7 +206,8 @@ async function riderRoutes(fastify: FastifyInstance) {
       const order = await OrderTracking.findOneAndUpdate(
         { uuid, riderId: tokenRiderId },
         { 
-          status: 'Delivered'
+          status: 'Delivered',
+          deliveredAt: new Date()
         },
         { new: true }
       );

@@ -13,6 +13,7 @@ export interface IOrderTracking extends Document {
   orderTotal: number;
   createdAt: Date;
   updatedAt: Date;
+  deliveredAt?: Date;
 }
 
 // 聊天消息接口
@@ -63,6 +64,9 @@ const OrderTrackingSchema: Schema = new Schema({
   orderTotal: { 
     type: Number, 
     required: true 
+  },
+  deliveredAt: {
+    type: Date
   }
 }, {
   timestamps: true

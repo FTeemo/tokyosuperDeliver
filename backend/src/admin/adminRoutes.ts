@@ -58,7 +58,38 @@ async function adminRoutes(fastify: FastifyInstance) {
       {
         $group: {
           _id: '$riderId',
-          count: { $sum: 1 }
+          count: { $sum: 1 },
+          totalDuration: { 
+            $sum: { 
+              $cond: [
+                { $and: [ { $eq: ['$status', 'Delivered'] }, { $ifNull: ['$deliveredAt', false] } ] },
+                { $subtract: ['$deliveredAt', '$createdAt'] },
+                0
+              ]
+            }
+          },
+          deliveredCount: {
+            $sum: {
+              $cond: [
+                { $and: [ { $eq: ['$status', 'Delivered'] }, { $ifNull: ['$deliveredAt', false] } ] },
+                1,
+                0
+              ]
+            }
+          }
+        }
+      },
+      {
+        $project: {
+          count: 1,
+          deliveredCount: 1,
+          avgDuration: {
+            $cond: [
+              { $gt: ['$deliveredCount', 0] },
+              { $divide: ['$totalDuration', '$deliveredCount'] },
+              0
+            ]
+          }
         }
       },
       { $sort: { count: -1 } }
@@ -159,7 +190,8 @@ async function adminRoutes(fastify: FastifyInstance) {
         customerName: o.customerName, 
         orderTotal: o.orderTotal, 
         riderId: o.riderId, 
-        createdAt: o.createdAt 
+        createdAt: o.createdAt,
+        deliveredAt: o.deliveredAt
       }));
     }
   );
@@ -264,6 +296,7 @@ async function adminRoutes(fastify: FastifyInstance) {
                     <th class="px-4 py-2">排名</th>
                     <th class="px-4 py-2">骑手ID</th>
                     <th class="px-4 py-2 text-right">订单数</th>
+                    <th class="px-4 py-2 text-right">平均耗时</th>
                   </tr>
                 </thead>
                 <tbody id="riderStatsBody" class="divide-y divide-gray-100">
@@ -325,6 +358,7 @@ async function adminRoutes(fastify: FastifyInstance) {
                   <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">厨房 / 骑手</th>
                   <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">金额</th>
                   <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">时间</th>
+                  <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">耗时</th>
                 </tr>
               </thead>
               <tbody id="ordersTableBody" class="bg-white divide-y divide-gray-200">
@@ -425,6 +459,13 @@ async function adminRoutes(fastify: FastifyInstance) {
       loadDashboard();
     }
 
+    function formatDuration(ms) {
+      if (!ms) return '-';
+      const minutes = Math.floor(ms / 60000);
+      const seconds = Math.floor((ms % 60000) / 1000);
+      return \`\${minutes}分\${seconds}秒\`;
+    }
+
     // ---------------- API 工具函数 ----------------
     async function request(url, method = 'GET', data = null) {
       const headers = { 'Content-Type': 'application/json' };
@@ -509,6 +550,7 @@ async function adminRoutes(fastify: FastifyInstance) {
             <td class="px-4 py-2 text-gray-500">#\${idx + 1}</td>
             <td class="px-4 py-2 font-medium text-gray-800">\${r._id}</td>
             <td class="px-4 py-2 text-right font-bold text-blue-600">\${r.count}</td>
+            <td class="px-4 py-2 text-right text-gray-600">\${formatDuration(r.avgDuration)}</td>
           </tr>
         \`).join('');
 
@@ -597,6 +639,9 @@ async function adminRoutes(fastify: FastifyInstance) {
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
               \${new Date(o.createdAt).toLocaleString()}
+            </td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+              \${o.status === 'Delivered' && o.deliveredAt ? formatDuration(new Date(o.deliveredAt) - new Date(o.createdAt)) : '-'}
             </td>
           </tr>
         \`).join('');
