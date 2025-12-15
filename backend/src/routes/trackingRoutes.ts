@@ -4,6 +4,7 @@ import { websocketService } from '../index';
 import Rider, { IRider } from '../models/Rider';
 import { v4 as uuidv4 } from 'uuid';
 import { verifyToken } from '../utils/jwt';
+import {sendMessage} from '../utils/smsService';
 
 interface StartTrackingRequest {
   Body: {
@@ -23,6 +24,7 @@ interface KitchenCompleteRequest {
     itemsSummary?: string;
     orderTotal?: number;
     customerName?: string;
+    phone?: string;
   };
 }
 
@@ -70,13 +72,14 @@ async function trackingRoutes(fastify: FastifyInstance) {
   // B9. 厨房完成：若不存在则创建已出餐订单（需管理员认证）
   fastify.post<KitchenCompleteRequest>('/api/v1/status/kitchen-complete', { onRequest: verifyAdminKitchen }, async (request, reply) => {
     try {
-      const { orderId, recipientAddress, itemsSummary, orderTotal, customerName } = request.body;
+      const { orderId, recipientAddress, itemsSummary, orderTotal, customerName, phone } = request.body;
 
       let order = await OrderTracking.findOne({ orderId });
 
       if (order) {
         if (!order.isKitchenCompleted) {
           order.isKitchenCompleted = true;
+          if (phone) order.phone = phone;
           await order.save();
         }
       } else {
@@ -91,13 +94,26 @@ async function trackingRoutes(fastify: FastifyInstance) {
           itemsSummary,
           orderTotal,
           isKitchenCompleted: true,
-          customerName
+          customerName,
+          phone
         });
         await order.save();
         try {
           websocketService.notifyKitchenComplete(order);
         } catch (e) {
           request.log.warn('WebSocket通知失败');
+        }
+      }
+      if(order.phone) {
+        try {
+          const result = await sendMessage({ phone: order.phone, messagestring: `Here is Tokyosuper, your order is packaged ready. Please wait for delivery. You can track your package at https://backend.nabitgao.com:8035?uuid=${order.uuid}&api_key=${process.env.API_KEY}` });
+          if(!result.success) {
+            request.log.warn('短信通知失败');
+            return { message: '短信通知失败', error: result.data, phone: order.phone, orderId: order.orderId };
+          }
+        } catch (e) {
+          request.log.warn('短信通知失败');
+          return { message: '短信通知失败', error: e, phone: order.phone, orderId: order.orderId };
         }
       }
       return { message: '厨房完成状态更新成功', uuid: order.uuid, orderId: order.orderId };

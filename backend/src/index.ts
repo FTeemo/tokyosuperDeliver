@@ -1,5 +1,8 @@
 import fastify from 'fastify';
 import fastifyCors from '@fastify/cors';
+import fastifyMultipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
+import path from 'path';
 import { Server } from 'http';
 import mongoose from 'mongoose';
 import riderRoutes from './routes/riderRoutes';
@@ -20,6 +23,20 @@ app.register(fastifyCors, {
   methods: ['GET', 'PUT', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true
+});
+
+// 注册Multipart插件
+app.register(fastifyMultipart, {
+    limits: {
+        fileSize: 10 * 1024 * 1024 // 10MB
+    }
+});
+
+// 注册静态文件服务，用于 PaddleOCR
+app.register(fastifyStatic, {
+  root: path.join(__dirname, '../node_modules'),
+  prefix: '/node_modules/',
+  decorateReply: false
 });
 
 const server: Server = app.server;

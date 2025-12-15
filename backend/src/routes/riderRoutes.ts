@@ -171,7 +171,8 @@ async function riderRoutes(fastify: FastifyInstance) {
         { uuid, riderId: null },
         { 
           riderId,
-          status: 'Delivering'
+          status: 'Delivering',
+          pickedUpAt: new Date()
         },
         { new: true }
       );

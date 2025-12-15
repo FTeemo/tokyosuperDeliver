@@ -62,7 +62,16 @@ const OrderTrackingSchema = new mongoose_1.Schema({
         type: Boolean,
         required: true
     },
+    kitchenCompletedAt: {
+        type: Date
+    },
+    pickedUpAt: {
+        type: Date
+    },
     customerName: {
+        type: String
+    },
+    phone: {
         type: String
     },
     recipientAddress: {
@@ -71,11 +80,13 @@ const OrderTrackingSchema = new mongoose_1.Schema({
     },
     itemsSummary: {
         type: String,
-        required: true
     },
     orderTotal: {
         type: Number,
         required: true
+    },
+    deliveredAt: {
+        type: Date
     }
 }, {
     timestamps: true

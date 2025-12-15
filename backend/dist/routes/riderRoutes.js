@@ -91,14 +91,20 @@ async function riderRoutes(fastify) {
             const pendingOrders = await OrderTracking_1.default.find({
                 isKitchenCompleted: true,
                 riderId: null
-            }).select('uuid orderId recipientAddress itemsSummary orderTotal status');
+            }).select('uuid orderId recipientAddress itemsSummary orderTotal status customerName');
             // 获取该骑手已接单但未完成的订单（配送中）
             const riderOrders = await OrderTracking_1.default.find({
                 riderId: tokenRiderId,
                 status: { $in: ['Delivering'] } // 只显示配送中的订单，已完成的不显示
-            }).select('uuid orderId recipientAddress itemsSummary orderTotal status');
+            }).select('uuid orderId recipientAddress itemsSummary orderTotal status customerName');
             // 合并两种订单
             const allOrders = [...pendingOrders, ...riderOrders];
+            // Debug log
+            console.log('Fetching available orders. Count:', allOrders.length);
+            if (allOrders.length > 0) {
+                console.log('Sample order customerName:', allOrders[0].customerName);
+                console.log('Sample order full:', JSON.stringify(allOrders[0]));
+            }
             return allOrders;
         }
         catch (error) {
@@ -118,7 +124,8 @@ async function riderRoutes(fastify) {
             // 原子操作更新OrderTracking文档
             const order = await OrderTracking_1.default.findOneAndUpdate({ uuid, riderId: null }, {
                 riderId,
-                status: 'Delivering'
+                status: 'Delivering',
+                pickedUpAt: new Date()
             }, { new: true });
             if (!order) {
                 return reply.status(404).send({ error: '订单未找到或已被接单' });
@@ -146,7 +153,8 @@ async function riderRoutes(fastify) {
             const tokenRiderId = request.riderId;
             // 更新订单状态为已送达
             const order = await OrderTracking_1.default.findOneAndUpdate({ uuid, riderId: tokenRiderId }, {
-                status: 'Delivered'
+                status: 'Delivered',
+                deliveredAt: new Date()
             }, { new: true });
             if (!order) {
                 return reply.status(404).send({ error: '订单未找到或无权限操作' });

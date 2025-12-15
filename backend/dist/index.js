@@ -6,6 +6,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.websocketService = void 0;
 const fastify_1 = __importDefault(require("fastify"));
 const cors_1 = __importDefault(require("@fastify/cors"));
+const multipart_1 = __importDefault(require("@fastify/multipart"));
+const static_1 = __importDefault(require("@fastify/static"));
+const path_1 = __importDefault(require("path"));
 const mongoose_1 = __importDefault(require("mongoose"));
 const riderRoutes_1 = __importDefault(require("./routes/riderRoutes"));
 const trackingRoutes_1 = __importDefault(require("./routes/trackingRoutes"));
@@ -22,6 +25,18 @@ app.register(cors_1.default, {
     methods: ['GET', 'PUT', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
     credentials: true
+});
+// 注册Multipart插件
+app.register(multipart_1.default, {
+    limits: {
+        fileSize: 10 * 1024 * 1024 // 10MB
+    }
+});
+// 注册静态文件服务，用于 PaddleOCR
+app.register(static_1.default, {
+    root: path_1.default.join(__dirname, '../node_modules'),
+    prefix: '/node_modules/',
+    decorateReply: false
 });
 const server = app.server;
 // 设置WebSocket服务器
