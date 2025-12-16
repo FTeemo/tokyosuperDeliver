@@ -279,13 +279,21 @@ function ChatView({ ws, uuid, isConnected, orderStatus }) {
         {messages.length === 0 ? (
           <div style={{ textAlign: 'center', color: '#999' }}>暂无消息</div>
         ) : (
-          messages.map((m, idx) => (
-            <div key={idx} style={{ display: 'flex', justifyContent: (m.sender === 'customer' ? 'flex-end' : 'flex-start'), marginBottom: 8 }}>
-              <div style={{ maxWidth: '78%', padding: '10px 12px', borderRadius: 18, background: (m.sender === 'customer' ? '#52c41a' : '#f0f0f0'), color: (m.sender === 'customer' ? '#fff' : '#333') }}>
-                {m.message}
+          messages.map((m, idx) => {
+            const msg = m.message || '';
+            const isImage = typeof msg === 'string' && msg.startsWith('data:image/');
+            return (
+              <div key={idx} style={{ display: 'flex', justifyContent: (m.sender === 'customer' ? 'flex-end' : 'flex-start'), marginBottom: 8 }}>
+                <div style={{ maxWidth: '78%', padding: '10px 12px', borderRadius: 18, background: (m.sender === 'customer' ? '#52c41a' : '#f0f0f0'), color: (m.sender === 'customer' ? '#fff' : '#333') }}>
+                  {isImage ? (
+                    <img alt="图片" src={msg} style={{ maxWidth: '100%', borderRadius: 8 }} />
+                  ) : (
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{msg}</div>
+                  )}
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
       {orderStatus !== 'Delivered' && (

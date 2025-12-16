@@ -39,6 +39,33 @@ app.register(fastifyStatic, {
   decorateReply: false
 });
 
+// Web 前端静态资源（用于 CDN 基座）
+const webStaticDirRaw = process.env.WEB_STATIC_DIR || path.join(__dirname, '../../frontend-ios/dist');
+const webStaticDir = path.isAbsolute(webStaticDirRaw) ? webStaticDirRaw : path.resolve(process.cwd(), webStaticDirRaw);
+const webCdnPrefix = process.env.WEB_CDN_PREFIX || '/app/';
+app.register(fastifyStatic, {
+  root: webStaticDir,
+  prefix: webCdnPrefix,
+  decorateReply: true,
+  setHeaders: (res, filePath) => {
+    try {
+      if (String(filePath).endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    } catch {}
+  }
+});
+
+// 入口页快捷路由：/app 或 /app/
+app.get(webCdnPrefix.replace(/\/$/, ''), async (request, reply) => {
+  return reply.sendFile('index.html');
+});
+app.get(webCdnPrefix, async (request, reply) => {
+  return reply.sendFile('index.html');
+});
+
 const server: Server = app.server;
 
 // 设置WebSocket服务器

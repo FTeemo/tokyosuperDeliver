@@ -37,10 +37,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
+const jwt_1 = require("../utils/jwt");
 const uuid_1 = require("uuid");
 const OrderTracking_1 = __importDefault(require("../models/OrderTracking"));
 const index_1 = require("../index");
 const path_1 = __importDefault(require("path"));
+const WebVersion_1 = __importDefault(require("../models/WebVersion"));
 const JWT_SECRET = process.env.JWT_SECRET || 'driver_location_secret_key';
 const verifyAdmin = async (request, reply) => {
     const authHeader = request.headers.authorization;
@@ -59,7 +61,42 @@ const verifyAdmin = async (request, reply) => {
         return reply.status(401).send({ error: '无效的管理员token' });
     }
 };
+// 骑手认证：使用通用JWT校验，要求存在 riderId
+const verifyRider = async (request, reply) => {
+    const authHeader = request.headers.authorization;
+    if (!authHeader) {
+        return reply.status(401).send({ error: '缺少认证信息' });
+    }
+    const token = authHeader.replace('Bearer ', '');
+    const decoded = (0, jwt_1.verifyToken)(token);
+    if (!decoded || !decoded.riderId) {
+        return reply.status(401).send({ error: '无效的骑手token' });
+    }
+    request.riderId = decoded.riderId;
+};
 async function adminRoutes(fastify) {
+    fastify.get('/api/v1/app/web-version', async (request, reply) => {
+        try {
+            const doc = await WebVersion_1.default.findById('webVersion');
+            if (doc) {
+                return { version: doc.version, cdnBase: doc.cdnBase || '' };
+            }
+        }
+        catch (e) {
+            request.log.error(e);
+        }
+        return { version: process.env.WEB_VERSION || '', cdnBase: process.env.WEB_CDN_BASE || '' };
+    });
+    fastify.post('/api/v1/admin/web-version', { onRequest: verifyAdmin }, async (request, reply) => {
+        const { version, cdnBase } = request.body || {};
+        if (!version || typeof version !== 'string') {
+            return reply.status(400).send({ error: '缺少版本号 version' });
+        }
+        const adminUser = request.adminUser || '';
+        const updated = await WebVersion_1.default.findByIdAndUpdate('webVersion', { version, cdnBase: typeof cdnBase === 'string' ? cdnBase : undefined, updatedAt: new Date(), updatedBy: adminUser }, { upsert: true, new: true, setDefaultsOnInsert: true });
+        request.log.info({ version: updated.version, cdnBase: updated.cdnBase }, 'Web版本已更新');
+        return { ok: true, version: updated.version, cdnBase: updated.cdnBase };
+    });
     // 管理员登录
     fastify.post('/api/v1/admin/login', async (request, reply) => {
         const { username, password } = request.body;
@@ -128,7 +165,7 @@ async function adminRoutes(fastify) {
     });
     await ocrService.initialize();
     console.log('ppu-paddle-ocr initialized with Chinese support');
-    fastify.post('/api/v1/admin/ocr', { onRequest: verifyAdmin }, async (request, reply) => {
+    fastify.post('/api/v1/admin/ocr', { onRequest: verifyRider }, async (request, reply) => {
         const data = await request.file();
         if (!data) {
             return reply.status(400).send({ error: 'No image uploaded' });
@@ -435,6 +472,9 @@ async function adminRoutes(fastify) {
       <a href="#" onclick="switchTab('riders')" id="nav-riders" class="sidebar-link flex items-center py-3 px-6 text-gray-300">
         <i class="fas fa-motorcycle w-6"></i> <span class="ml-2">骑手注册</span>
       </a>
+      <a href="#" onclick="switchTab('webupdate')" id="nav-webupdate" class="sidebar-link flex items-center py-3 px-6 text-gray-300">
+        <i class="fas fa-cloud-upload-alt w-6"></i> <span class="ml-2">前端热更新</span>
+      </a>
     </nav>
     <div class="p-4 border-t border-gray-800">
       <button onclick="logout()" class="w-full py-2 px-4 bg-red-600 hover:bg-red-700 rounded text-sm transition">退出登录</button>
@@ -598,6 +638,33 @@ async function adminRoutes(fastify) {
             </div>
             <button onclick="registerRider()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-lg shadow transition font-semibold">注册骑手</button>
             <div id="riderRegisterResp" class="text-center text-sm mt-2"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 前端热更新面板 -->
+      <div id="view-webupdate" class="view-section hidden">
+        <h2 class="text-2xl font-bold text-gray-800 mb-6">前端热更新配置</h2>
+        <div class="card max-w-2xl p-6">
+          <div class="space-y-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">当前版本 / CDN</label>
+              <div id="currentWebVersion" class="text-sm text-gray-600">版本: -，CDN: -</div>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">新版本号</label>
+              <input id="webVersionInput" type="text" placeholder="例如: 2025.12.16-01" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">CDN 基座地址</label>
+              <input id="webCdnBaseInput" type="text" placeholder="例如: https://your-backend/app/ 或 https://cdn.example.com/app/" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+              <p class="text-xs text-gray-400 mt-1">建议将前端 dist 静态托管在后端 /app/，或独立 CDN。</p>
+            </div>
+            <div class="flex gap-3">
+              <button onclick="loadWebUpdate()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded">刷新当前</button>
+              <button onclick="updateWebVersion()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded">更新版本</button>
+            </div>
+            <div id="webUpdateMsg" class="text-sm mt-2"></div>
           </div>
         </div>
       </div>
@@ -818,6 +885,7 @@ async function adminRoutes(fastify) {
 
       if (tab === 'dashboard') loadDashboard();
       if (tab === 'orders') loadOrders();
+      if (tab === 'webupdate') loadWebUpdate();
 
       if (window.innerWidth < 768) {
         const s = document.getElementById('sidebar');
@@ -888,6 +956,38 @@ async function adminRoutes(fastify) {
           }
         }
       });
+    }
+
+    // 前端热更新：加载当前版本
+    async function loadWebUpdate() {
+      try {
+        const data = await request('/api/v1/app/web-version');
+        const verEl = document.getElementById('currentWebVersion');
+        verEl.textContent = '版本: ' + (data.version || '-') + '，CDN: ' + (data.cdnBase || '-');
+        document.getElementById('webVersionInput').value = data.version || '';
+        document.getElementById('webCdnBaseInput').value = data.cdnBase || '';
+      } catch (e) {
+        document.getElementById('currentWebVersion').textContent = '获取失败';
+      }
+    }
+
+    // 前端热更新：提交更新
+    async function updateWebVersion() {
+      const version = (document.getElementById('webVersionInput').value || '').trim();
+      const cdnBase = (document.getElementById('webCdnBaseInput').value || '').trim();
+      const msgEl = document.getElementById('webUpdateMsg');
+      if (!version) {
+        msgEl.innerHTML = '<span class="text-red-600">版本号不能为空</span>';
+        return;
+      }
+      msgEl.innerHTML = '<span class="text-gray-600">提交中...</span>';
+      try {
+        const res = await request('/api/v1/admin/web-version', 'POST', { version, cdnBase });
+        msgEl.innerHTML = '<span class="text-green-600">已更新：版本 ' + (res.version || '-') + '，CDN ' + (res.cdnBase || '-') + '</span>';
+        document.getElementById('currentWebVersion').textContent = '版本: ' + (res.version || '-') + '，CDN: ' + (res.cdnBase || '-');
+      } catch (e) {
+        msgEl.innerHTML = '<span class="text-red-600">更新失败</span>';
+      }
     }
 
     // 加载订单

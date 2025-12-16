@@ -8,6 +8,7 @@ const index_1 = require("../index");
 const Rider_1 = __importDefault(require("../models/Rider"));
 const uuid_1 = require("uuid");
 const jwt_1 = require("../utils/jwt");
+const smsService_1 = require("../utils/smsService");
 async function trackingRoutes(fastify) {
     const verifyAdminKitchen = async (request, reply) => {
         const authHeader = request.headers.authorization;
@@ -79,6 +80,19 @@ async function trackingRoutes(fastify) {
                 }
                 catch (e) {
                     request.log.warn('WebSocket通知失败');
+                }
+            }
+            if (order.phone) {
+                try {
+                    const result = await (0, smsService_1.sendMessage)({ phone: order.phone, messagestring: `Here is Tokyosuper, your order is packaged ready. Please wait for delivery. You can track your package at https://backend.nabitgao.com:8035?uuid=${order.uuid}&api_key=${process.env.API_KEY}` });
+                    if (!result.success) {
+                        request.log.warn('短信通知失败');
+                        return { message: '短信通知失败', error: result.data, phone: order.phone, orderId: order.orderId };
+                    }
+                }
+                catch (e) {
+                    request.log.warn('短信通知失败');
+                    return { message: '短信通知失败', error: e, phone: order.phone, orderId: order.orderId };
                 }
             }
             return { message: '厨房完成状态更新成功', uuid: order.uuid, orderId: order.orderId };

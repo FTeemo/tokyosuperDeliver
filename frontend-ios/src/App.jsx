@@ -9,6 +9,7 @@ import AvailableOrders from './components/AvailableOrders';
 import OrderDetail from './components/OrderDetail';
 import RiderLocation from './components/RiderLocation';
 import RiderChat from './components/RiderChat';
+import DeliverMessage from './components/DeliverMessage';
 import apiService from './services/api';
 import { PushNotifications } from '@capacitor/push-notifications';
 import './i18n';
@@ -29,6 +30,30 @@ function App() {
   const pendingPositionsRef = useRef([]);
   const [chatAlert, setChatAlert] = useState(null);
   const chatTimerRef = useRef(null);
+  const [hideHeaderFullScreen, setHideHeaderFullScreen] = useState(false);
+
+  const checkWebUpdate = async () => {
+    try {
+      const localVersion = localStorage.getItem('web_version') || '';
+      const res = await apiService.getWebVersion();
+      const version = res?.version || '';
+      if (!version) return;
+      const key = `web_reloaded_${version}`;
+      const hasReloaded = sessionStorage.getItem(key) === '1';
+      if (version !== localVersion && !hasReloaded) {
+        localStorage.setItem('web_version', version);
+        sessionStorage.setItem(key, '1');
+        const cdn = (res?.cdnBase || import.meta?.env?.VITE_WEB_CDN_BASE);
+        if (cdn) {
+          window.location.replace(cdn);
+        } else {
+          window.location.reload();
+        }
+      }
+    } catch (e) {
+      console.log('web-update:skip', e?.message);
+    }
+  };
 
   // 检查本地存储中是否已有登录信息
   useEffect(() => {
@@ -39,6 +64,10 @@ function App() {
       setRider(JSON.parse(savedRider));
       navigate('/orders', { replace: true });
     }
+  }, []);
+
+  useEffect(() => {
+    void checkWebUpdate();
   }, []);
 
   // 建立WebSocket连接
@@ -213,6 +242,7 @@ function App() {
               PushNotifications.register();
             });
         }
+        void checkWebUpdate();
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -254,6 +284,7 @@ function App() {
       void apiService.registerPushToken(pushToken, PUSH_ENV).catch((e) => { console.log('push:loginRegister:fail', e?.message); });
     }
     Toast.show({ content: t('app.login.success'), position: 'top' });
+    void checkWebUpdate();
     navigate('/orders', { replace: true });
   };
 
@@ -327,7 +358,7 @@ function App() {
             </div>
           </div>
         )}
-        {rider && pathname !== '/login' && !isOrderDetail && (
+        {rider && pathname !== '/login' && !isOrderDetail && !hideHeaderFullScreen && (
           <NavBar
             className="app-header"
             back={showBack ? t('app.back') : null}
@@ -366,6 +397,7 @@ function App() {
                     ws={ws}
                     sendLocationUpdate={sendLocationUpdate}
                     onConfirmDeliver={handleDeliverOrder}
+                    onFullScreenChange={setHideHeaderFullScreen}
                   />
                 ) : (
                   <Navigate to="/login" replace />
@@ -406,6 +438,22 @@ function App() {
                 rider ? (
                   <RiderChat
                     order={location.state?.order}
+                    riderId={rider?.riderId}
+                    ws={ws}
+                    isConnected={isConnected}
+                    onBack={handleBackToOrders}
+                  />
+                ) : (
+                  <Navigate to="/login" replace />
+                )
+              }
+            />
+            <Route
+              path="/deliver/:uuid"
+              element={
+                rider ? (
+                  <DeliverMessage
+                    uuid={location.pathname.split('/').pop()}
                     riderId={rider?.riderId}
                     ws={ws}
                     isConnected={isConnected}

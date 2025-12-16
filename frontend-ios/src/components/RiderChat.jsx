@@ -119,17 +119,25 @@ const RiderChat = ({ order, riderId, ws, isConnected, onBack }) => {
         ) : chatMessages.length === 0 ? (
           <div className="chat-empty">{t('chat.empty')}</div>
         ) : (
-          chatMessages.map((msg) => (
-            <div
-              key={msg.id}
-              className={msg.sender === 'rider' ? 'chat-row chat-row-right' : 'chat-row chat-row-left'}
-            >
-              <div className={msg.sender === 'rider' ? 'chat-bubble chat-bubble-right' : 'chat-bubble chat-bubble-left'}>
-                <div className="chat-text">{msg.message}</div>
-                <div className="chat-time">{new Date(msg.timestamp).toLocaleTimeString()}</div>
+          chatMessages.map((msg) => {
+            const m = msg.message || '';
+            const isImage = typeof m === 'string' && m.startsWith('data:image/');
+            return (
+              <div
+                key={msg.id}
+                className={msg.sender === 'rider' ? 'chat-row chat-row-right' : 'chat-row chat-row-left'}
+              >
+                <div className={msg.sender === 'rider' ? 'chat-bubble chat-bubble-right' : 'chat-bubble chat-bubble-left'}>
+                  {isImage ? (
+                    <img alt="图片" src={m} style={{ maxWidth: '100%', borderRadius: 8 }} />
+                  ) : (
+                    <div className="chat-text">{m}</div>
+                  )}
+                  <div className="chat-time">{new Date(msg.timestamp).toLocaleTimeString()}</div>
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
         <div ref={messagesEndRef} />
       </div>

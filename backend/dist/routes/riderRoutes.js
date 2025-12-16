@@ -146,14 +146,49 @@ async function riderRoutes(fastify) {
             return reply.status(500).send({ error: '接单失败' });
         }
     });
+    // B6-Ext. 按订单号确认取餐（骑手认证）
+    fastify.post('/api/v1/rider/order/pickup-by-orderId', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
+        try {
+            const { orderId } = request.body;
+            const tokenRiderId = request.riderId;
+            const raw = (orderId || '').trim();
+            if (!raw) {
+                return reply.status(400).send({ error: '缺少订单号' });
+            }
+            const candidates = [raw];
+            if (!/-/.test(raw)) {
+                const onlyDigits = raw.replace(/[^0-9]/g, '');
+                if (onlyDigits.length >= 4) {
+                    candidates.push(`panda-${onlyDigits}`);
+                    candidates.push(`wx-${onlyDigits}`);
+                    candidates.push(`web-${onlyDigits}`);
+                }
+            }
+            const order = await OrderTracking_1.default.findOneAndUpdate({ orderId: { $in: candidates }, riderId: null, isKitchenCompleted: true }, { riderId: tokenRiderId, status: 'Delivering', pickedUpAt: new Date() }, { new: true });
+            if (!order) {
+                return reply.status(404).send({ error: '未找到可取餐订单' });
+            }
+            try {
+                index_1.websocketService.updateRiderOrders(tokenRiderId, order.uuid);
+                index_1.websocketService.notifyOrderStatus(order);
+            }
+            catch { }
+            return order;
+        }
+        catch (error) {
+            console.error('按订单号取餐错误:', error);
+            return reply.status(500).send({ error: '操作失败' });
+        }
+    });
     // 新增：标记订单为已送达
     fastify.post('/api/v1/rider/order/deliver', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
         try {
-            const { uuid } = request.body;
+            const { uuid, deliveryMethod } = request.body;
             const tokenRiderId = request.riderId;
             // 更新订单状态为已送达
             const order = await OrderTracking_1.default.findOneAndUpdate({ uuid, riderId: tokenRiderId }, {
                 status: 'Delivered',
+                ...(deliveryMethod ? { deliveryMethod } : {}),
                 deliveredAt: new Date()
             }, { new: true });
             if (!order) {
@@ -190,6 +225,40 @@ async function riderRoutes(fastify) {
         catch (error) {
             request.log.error({ err: String(error) }, 'push register error');
             return reply.status(500).send({ error: '注册失败' });
+        }
+    });
+    // 快捷消息：获取
+    fastify.get('/api/v1/rider/quick-messages', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
+        try {
+            const riderId = request.riderId;
+            const rider = await Rider_1.default.findOne({ riderId }).select('quickMessages').lean();
+            return { quickMessages: (rider?.quickMessages || []) };
+        }
+        catch (error) {
+            console.error('获取快捷消息错误:', error);
+            return reply.status(500).send({ error: '获取失败' });
+        }
+    });
+    // 快捷消息：添加
+    fastify.post('/api/v1/rider/quick-messages', { onRequest: verifyTokenMiddleware }, async (request, reply) => {
+        try {
+            const riderId = request.riderId;
+            const { text } = request.body;
+            if (!text || !text.trim())
+                return reply.status(400).send({ error: '消息不能为空' });
+            const rider = await Rider_1.default.findOne({ riderId });
+            if (!rider)
+                return reply.status(404).send({ error: '骑手未找到' });
+            const exists = (rider.quickMessages || []).some((m) => m === text);
+            if (!exists) {
+                rider.quickMessages = [...(rider.quickMessages || []), text];
+                await rider.save();
+            }
+            return { ok: true, quickMessages: rider.quickMessages };
+        }
+        catch (error) {
+            console.error('添加快捷消息错误:', error);
+            return reply.status(500).send({ error: '添加失败' });
         }
     });
     fastify.post('/api/v1/rider/location/update', { onRequest: verifyTokenMiddleware }, async (request, reply) => {

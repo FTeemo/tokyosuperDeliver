@@ -38,6 +38,32 @@ app.register(static_1.default, {
     prefix: '/node_modules/',
     decorateReply: false
 });
+// Web 前端静态资源（用于 CDN 基座）
+const webStaticDir = process.env.WEB_STATIC_DIR || path_1.default.join(__dirname, '../../frontend-ios/dist');
+const webCdnPrefix = process.env.WEB_CDN_PREFIX || '/app/';
+app.register(static_1.default, {
+    root: webStaticDir,
+    prefix: webCdnPrefix,
+    decorateReply: true,
+    setHeaders: (res, filePath) => {
+        try {
+            if (String(filePath).endsWith('.html')) {
+                res.setHeader('Cache-Control', 'no-cache');
+            }
+            else {
+                res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            }
+        }
+        catch { }
+    }
+});
+// 入口页快捷路由：/app 或 /app/
+app.get(webCdnPrefix.replace(/\/$/, ''), async (request, reply) => {
+    return reply.sendFile('index.html');
+});
+app.get(webCdnPrefix, async (request, reply) => {
+    return reply.sendFile('index.html');
+});
 const server = app.server;
 // 设置WebSocket服务器
 const websocketService = (0, websocketServer_1.setupWebSocketServer)(server);

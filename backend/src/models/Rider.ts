@@ -17,6 +17,7 @@ export interface IRider extends Document {
   deviceToken?: string;
   deviceTokens?: string[];
   pushEnv?: 'development' | 'production';
+  quickMessages?: string[];
   createdAt: Date;
   updatedAt: Date;
   comparePassword: (password: string) => Promise<boolean>;
@@ -66,6 +67,10 @@ const RiderSchema: Schema = new Schema({
     type: String,
     enum: ['development', 'production'],
     default: 'development'
+  },
+  quickMessages: {
+    type: [String],
+    default: []
   }
 }, {
   timestamps: true

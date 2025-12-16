@@ -1,13 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Geolocation } from '@capacitor/geolocation';
 import { registerPlugin } from '@capacitor/core';
 const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
 import { List, Card, Button, Toast, PullToRefresh, DotLoading, Dialog } from 'antd-mobile';
+import { CameraOutline, LeftOutline } from 'antd-mobile-icons';
 import apiService from '../services/api';
 import { useTranslation } from 'react-i18next';
 
-const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendLocationUpdate, ws, onConfirmDeliver }) => {
+const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendLocationUpdate, ws, onConfirmDeliver, onFullScreenChange }) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [locationLoading, setLocationLoading] = useState(false);
@@ -81,6 +84,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
             if (!document.hidden) {
               Dialog.show({
                 content: t('location.backgroundPermission'),
+                closeOnAction: true,
                 actions: [{ key: 'cancel', text: t('location.cancel') }, { key: 'settings', text: t('location.settings') }],
                 onAction: (action) => {
                   if (action.key === 'settings') {
@@ -88,7 +92,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                       Toast.show({ content: t('location.openSettings'), position: 'top' });
                     });
                   }else if (action.key === 'cancel') {
-                    Dialog.hide();
+                    Dialog.clear();
                   }
                 }
               });
@@ -228,6 +232,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
         if (needOpenSettingsRef.current) {
           Dialog.show({
             content: t('location.backgroundPermission'),
+            closeOnAction: true,
             actions: [{ key: 'cancel', text: t('location.cancel') }, { key: 'settings', text: t('location.settings') }],
             onAction: (action) => {
               if (action.key === 'settings') {
@@ -235,7 +240,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                   Toast.show({ content: t('location.openSettings'), position: 'top' });
                 });
               } else if (action.key === 'cancel') {
-                Dialog.hide();
+                Dialog.clear();
               }
             }
           });
@@ -292,6 +297,88 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
     }
   };
 
+  const handleDeliverDialog = (order) => {
+    Dialog.show({
+      content: t('orders.deliverMethod') || '选择送达方式',
+      closeOnAction: true,
+      closeOnMaskClick: true,
+      actions: [
+        { key: 'face', text: (t('orders.deliverFace') || '当面交付'), onClick: async () => {
+          try {
+            await apiService.deliverOrder(order.uuid, 'FaceToFace');
+            Toast.show({ content: (t('orders.deliveredSuccess') || '已送达'), position: 'top' });
+            Dialog.clear();
+            await fetchAvailableOrders();
+          } catch (e) {
+            Toast.show({ content: e?.message || '送达失败', position: 'top' });
+            Dialog.clear();
+          }
+        } },
+        { key: 'place', text: (t('orders.deliverPlace') || '放置送达'), onClick: async () => {
+          Dialog.clear();
+          await openDeliveryCamera(order);
+        } }
+      ]
+    });
+  };
+
+  const openDeliveryCamera = async (order) => {
+    deliveryOrderRef.current = order;
+    setDeliveryOpen(true);
+    onFullScreenChange && onFullScreenChange(true);
+    await initDeliveryCamera();
+  };
+
+  const initDeliveryCamera = async () => {
+    try {
+      if (deliveryStreamRef.current) {
+        deliveryStreamRef.current.getTracks().forEach((t) => t.stop());
+        deliveryStreamRef.current = null;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      deliveryStreamRef.current = stream;
+      if (deliveryVideoRef.current) {
+        deliveryVideoRef.current.srcObject = stream;
+        await deliveryVideoRef.current.play?.();
+      }
+    } catch (e) {
+      Toast.show({ content: (t('orders.cameraError') || '相机错误') + ': ' + (e?.message || ''), position: 'top' });
+      setDeliveryOpen(false);
+    }
+  };
+
+  const closeDeliveryCamera = () => {
+    setDeliveryOpen(false);
+    onFullScreenChange && onFullScreenChange(false);
+    if (deliveryStreamRef.current) {
+      deliveryStreamRef.current.getTracks().forEach((t) => t.stop());
+      deliveryStreamRef.current = null;
+    }
+    deliveryOrderRef.current = null;
+  };
+
+  const captureDeliveryPhoto = async () => {
+    try {
+      const video = deliveryVideoRef.current;
+      if (!video) return;
+      const canvas = deliveryCanvasRef.current || document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0);
+      const base64 = canvas.toDataURL('image/jpeg', 0.85);
+      try { localStorage.setItem('deliverPhotoBase64', base64); } catch {}
+      Toast.show({ content: (t('orders.photoSaved') || '已拍照'), position: 'top' });
+      const order = deliveryOrderRef.current;
+      closeDeliveryCamera();
+      if (order && order.uuid) {
+        navigate(`/deliver/${order.uuid}`, { state: { order } });
+      }
+    } catch (e) {
+      Toast.show({ content: e?.message || '拍照失败', position: 'top' });
+    }
+  };
+
   // ✅ 下拉刷新
   const handleRefresh = async () => {
     await fetchAvailableOrders();
@@ -319,6 +406,123 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
   const deliveringOrders = orders.filter(order => order.status === 'Delivering');
 
   const joinedChatRef = useRef(new Set());
+  const fileInputRef = useRef(null);
+  const currentOrderForOCRRef = useRef(null);
+  const [ocrOpen, setOcrOpen] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const streamRef = useRef(null);
+  const overlayRef = useRef(null);
+
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const deliveryVideoRef = useRef(null);
+  const deliveryStreamRef = useRef(null);
+  const deliveryOrderRef = useRef(null);
+  const deliveryCanvasRef = useRef(null);
+
+  const openOcrPage = () => {
+    setOcrOpen(true);
+    onFullScreenChange && onFullScreenChange(true);
+    initCamera();
+  };
+
+  const triggerOCRCapture = (order) => {
+    currentOrderForOCRRef.current = order;
+    openOcrPage();
+  };
+
+  const onFileSelected = async (e) => {
+    try {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const order = currentOrderForOCRRef.current;
+      if (!order) return;
+      Toast.show({ content: t('orders.recognizing') || '识别中...', position: 'top' });
+      const res = await apiService.recognizeReceipt(file);
+      const text = res?.text || '';
+      if (text) {
+        Toast.show({ content: (t('orders.ocrResult') || '识别结果') + ': ' + String(text).slice(0, 80), position: 'top' });
+      }
+      await apiService.pickupOrder(order.uuid, riderId);
+      Toast.show({ content: t('orders.pickupSuccess') || '已取餐', position: 'top' });
+      await fetchAvailableOrders();
+    } catch (err) {
+      Toast.show({ content: err?.message || '操作失败', position: 'top' });
+    }
+  };
+
+  const initCamera = async () => {
+    try {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play?.();
+      }
+    } catch (e) {
+      Toast.show({ content: (t('orders.cameraError') || '相机错误') + ': ' + (e?.message || ''), position: 'top' });
+      setOcrOpen(false);
+    }
+  };
+
+  const closeOcr = () => {
+    setOcrOpen(false);
+    onFullScreenChange && onFullScreenChange(false);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    currentOrderForOCRRef.current = null;
+  };
+
+  const captureAndScan = async () => {
+    try {
+      if (!videoRef.current || !canvasRef.current || !overlayRef.current) return;
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      const ctx = canvas.getContext('2d');
+      const overlayRect = overlayRef.current.getBoundingClientRect();
+      const videoRect = video.getBoundingClientRect();
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const ew = videoRect.width;
+      const eh = videoRect.height;
+      const scale = Math.max(ew / vw, eh / vh);
+      const dw = vw * scale;
+      const dh = vh * scale;
+      const ox = (dw - ew) / 2;
+      const oy = (dh - eh) / 2;
+      const sx = ((overlayRect.left - videoRect.left) + ox) / scale;
+      const sy = ((overlayRect.top - videoRect.top) + oy) / scale;
+      const sWidth = overlayRect.width / scale;
+      const sHeight = overlayRect.height / scale;
+      canvas.width = sWidth;
+      canvas.height = sHeight;
+      ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, sWidth, sHeight);
+      setOcrLoading(true);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+      const res = await apiService.recognizeReceipt(new File([blob], 'capture.jpg', { type: 'image/jpeg' }));
+      const text = res?.text || '';
+      if (text) {
+        Toast.show({ content: (t('orders.ocrResult') || '识别结果') + ': ' + String(text).slice(0, 80), position: 'top' });
+      }
+      await apiService.pickupByOrderId(text);
+      Toast.show({ content: t('orders.pickupSuccess') || '已取餐', position: 'top' });
+      await fetchAvailableOrders();
+      // 保持拍照页面开启，支持连续识别
+    } catch (e) {
+      Toast.show({ content: e?.message || '识别失败', position: 'top' });
+    } finally {
+      setOcrLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!ws) return;
@@ -332,7 +536,14 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
     }
   }, [ws, deliveringOrders]);
 
+  useEffect(() => {
+    return () => {
+      onFullScreenChange && onFullScreenChange(false);
+    };
+  }, []);
+
   return (
+    <>
     <div className="orders-container" style={{ 
       position: 'fixed',
       top: 0,
@@ -381,7 +592,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
             onClick={handleSendLocation}
             loading={locationLoading}
           >
-            {locationLoading ? <DotLoading color="white" /> : t('orders.updateLocation')}
+            {locationLoading ? <DotLoading color="white" /> : t('location.sendUpdate')}
           </Button>
         </div>
       </div>
@@ -397,22 +608,26 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
           onRefresh={handleRefresh}
           refreshing={loading}
         >
-          <div style={{ padding: '12px' }}>
-            {/* 待接单订单 */}
-            <List style={{ marginBottom: '12px'}}>
-            <div style={{ 
-              padding: '12px 16px', 
-              backgroundColor: '#fffbe6', 
-              color: '#faad14', 
-              fontWeight: 'bold',
-              borderRadius: '8px',
-              marginBottom: '8px',
-              display: 'flex',
-              alignItems: 'center'
-            }}>
-              <div style={{ width: '4px', height: '16px', backgroundColor: '#faad14', marginRight: '8px', borderRadius: '2px' }}></div>
-              {t('orders.status.awaitingPickup')} ({pendingOrders.length})
-            </div>
+            <div style={{ padding: '12px' }}>
+              {/* 待接单订单 */}
+              <List style={{ marginBottom: '12px'}}>
+              <div style={{ 
+                padding: '12px 16px', 
+                backgroundColor: '#fffbe6', 
+                color: '#faad14', 
+                fontWeight: 'bold',
+                borderRadius: '8px',
+                marginBottom: '8px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center' }}>
+                  <div style={{ width: '4px', height: '16px', backgroundColor: '#faad14', marginRight: '8px', borderRadius: '2px' }}></div>
+                  {t('orders.status.awaitingPickup')} ({pendingOrders.length})
+                </div>
+                <Button size="small" color="primary" onClick={openOcrPage}><CameraOutline /></Button>
+              </div>
             
           {pendingOrders.length === 0 ? (
             <div style={{ padding: '24px', textAlign: 'center', color: '#999' }}>
@@ -458,6 +673,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                     block 
                     color="primary" 
                     size="small"
+                    onClick={() => triggerOCRCapture(order)}
                   >
                     {t('orders.confirmPickup')}
                   </Button>
@@ -528,7 +744,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                     size="small"
                     color="success"
                     style={{ flex: 1 }}
-                    onClick={() => onConfirmDeliver && onConfirmDeliver(order.uuid)}
+                    onClick={(e) => { e.stopPropagation(); handleDeliverDialog(order); }}
                   >
                     {t('orders.confirmDeliver')}
                   </Button>
@@ -536,7 +752,7 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                     size="small" 
                     color="primary" 
                     style={{ flex: 1 }}
-                    onClick={() => onOrderSelect(order)}
+                    onClick={(e) => { e.stopPropagation(); onOrderSelect(order); }}
                   >
                     {t('orders.enterChat')}
                   </Button>
@@ -548,7 +764,46 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
           </div>
         </PullToRefresh>
       </div>
+      {/* 隐藏的拍照/选择图片输入 */}
+      <input 
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        style={{ display: 'none' }}
+        onChange={onFileSelected}
+      />
     </div>
+    {ocrOpen && (
+      <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.75)', zIndex: 10001, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <video ref={videoRef} autoPlay playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <div ref={overlayRef} style={{ position: 'absolute', width: '70%', maxWidth: 600, aspectRatio: '3 / 1', border: '2px dashed #00d1b2', borderRadius: 8, boxShadow: '0 0 0 9999px rgba(0,0,0,0.35)' }} />
+          <div style={{ position: 'absolute', top: 'calc(env(safe-area-inset-top) + 12px)', left: '12px', zIndex: 1001 }}>
+            <Button color="default" onClick={closeOcr}><LeftOutline /> {t('app.back')}</Button>
+          </div>
+          <div style={{ position: 'absolute', bottom: 'calc(24px + env(safe-area-inset-bottom))', left: 0, right: 0, display: 'flex', gap: 12, justifyContent: 'center', padding: '0 24px' }}>
+            <Button color="primary" style={{ flex: 1 }} loading={ocrLoading} onClick={captureAndScan}><CameraOutline /></Button>
+          </div>
+          <canvas ref={canvasRef} style={{ display: 'none' }} />
+        </div>
+      </div>
+    )}
+    {deliveryOpen && (
+      <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.75)', zIndex: 10001, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ width: '100%', height: '100%', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <video ref={deliveryVideoRef} autoPlay playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <div style={{ position: 'absolute', top: 'calc(env(safe-area-inset-top) + 12px)', left: '12px', zIndex: 1001 }}>
+            <Button color="default" onClick={closeDeliveryCamera}><LeftOutline /> {t('app.back')}</Button>
+          </div>
+          <div style={{ position: 'absolute', bottom: 'calc(24px + env(safe-area-inset-bottom))', left: 0, right: 0, display: 'flex', gap: 12, justifyContent: 'center', padding: '0 24px' }}>
+            <Button color="primary" style={{ flex: 1 }} onClick={captureDeliveryPhoto}><CameraOutline /></Button>
+          </div>
+          <canvas ref={deliveryCanvasRef} style={{ display: 'none' }} />
+        </div>
+      </div>
+    )}
+    </>
   );
 };
 

@@ -11,6 +11,7 @@ export interface IOrderTracking extends Document {
   pickedUpAt?: Date;
   customerName?: string;
   phone?: string;
+  deliveryMethod?: 'FaceToFace' | 'LeftAtPlace';
   recipientAddress: string;
   itemsSummary: string;
   orderTotal: number;
@@ -65,6 +66,10 @@ const OrderTrackingSchema: Schema = new Schema({
   },
   phone: {
     type: String
+  },
+  deliveryMethod: {
+    type: String,
+    enum: ['FaceToFace', 'LeftAtPlace']
   },
   recipientAddress: { 
     type: String, 

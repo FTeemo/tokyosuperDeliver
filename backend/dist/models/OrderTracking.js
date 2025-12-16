@@ -74,6 +74,10 @@ const OrderTrackingSchema = new mongoose_1.Schema({
     phone: {
         type: String
     },
+    deliveryMethod: {
+        type: String,
+        enum: ['FaceToFace', 'LeftAtPlace']
+    },
     recipientAddress: {
         type: String,
         required: true

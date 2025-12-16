@@ -1,0 +1,107 @@
+{
+  "app": {
+    "title": {
+      "orders": "Order Details",
+      "location": "Location Update",
+      "chat": "Chat",
+      "myOrders": "My Orders"
+    },
+    "back": "Back",
+    "logout": "Logout",
+    "locationService": {
+      "connected": "Location Service Connected",
+      "error": "Connection Error",
+      "disconnected": "Disconnected",
+      "reporting": "Reporting"
+    },
+    "customer": "Customer",
+    "push": {
+      "registered": "Push Registered",
+      "failed": "Push Registration Failed",
+      "received": "Push Received"
+    },
+    "login": {
+      "success": "Login Successful",
+      "logout": "Logged Out",
+      "title": "Rider Login",
+      "subtitle": "Please enter your Rider ID and Password",
+      "riderId": "Rider ID",
+      "riderIdPlaceholder": "Enter Rider ID",
+      "password": "Password",
+      "passwordPlaceholder": "Enter Password",
+      "loggingIn": "Logging in...",
+      "loginButton": "Login",
+      "language": "Language",
+      "selectLanguage": "Select Language"
+    }
+  },
+  "orders": {
+    "pickupSuccess": "Order Picked Up",
+    "deliveredSuccess": "Order Marked as Delivered",
+    "deliveredFailed": "Failed to Mark as Delivered",
+    "fetchFailed": "Failed to Fetch Orders",
+    "newOrder": "New Order Available",
+    "manualLocationUpdate": "Location Updated Manually",
+    "status": {
+      "awaitingPickup": "Pending",
+      "delivering": "Delivering",
+      "delivered": "Delivered"
+    },
+    "rider": "Rider",
+    "currentLocation": "Current Location",
+    "updateLocation": "Update Location",
+    "emptyPending": "No Pending Orders",
+    "emptyDelivering": "No Active Deliveries",
+    "orderId": "Order ID",
+    "amount": "Total",
+    "customer": "Customer",
+    "address": "Address",
+    "confirmPickup": "Accept Order",
+    "confirmDeliver": "Confirm Delivery",
+    "enterChat": "Chat",
+    "pickupConfirmTitle": "Confirm Pickup",
+    "pickupConfirmContent": "Are you sure you want to pick up this order?",
+    "pickupFailed": "Pickup Failed",
+    "pickingUp": "Picking up...",
+    "items": "Items",
+    "recipientAddress": "Recipient Address",
+    "customerName": "Customer Name"
+  },
+  "location": {
+    "permissionDenied": "Location Permission Denied",
+    "unavailable": "Location Unavailable",
+    "timeout": "Location Timeout",
+    "unknownError": "Unknown Location Error",
+    "error": "Location Error",
+    "locating": "Locating",
+    "backgroundMessage": "Continuous location needed for delivery",
+    "backgroundPermission": "Background location permission needed",
+    "cancel": "Cancel",
+    "settings": "Settings",
+    "openSettings": "Please enable 'Always Allow' location in settings",
+    "fetchFailed": "Failed to get location",
+    "latitude": "Latitude",
+    "longitude": "Longitude",
+    "sendUpdate": "Send Location Update",
+    "history": "Location History",
+    "noHistory": "No History",
+    "sent": "Sent",
+    "status": "Connection Status"
+  },
+  "chat": {
+    "loading": "Loading chat history...",
+    "empty": "No messages",
+    "placeholder": "Type a message..."
+  },
+  "api": {
+    "error": {
+      "uploadPushToken": "Failed to upload device token",
+      "updateLocation": "Failed to update location",
+      "login": "Login failed",
+      "auth": "Authentication failed, please login again",
+      "fetchOrders": "Failed to fetch orders",
+      "pickupOrder": "Failed to pick up order",
+      "deliverOrder": "Failed to mark as delivered"
+    }
+  }
+}

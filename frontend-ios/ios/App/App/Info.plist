@@ -28,6 +28,10 @@
 	<string>需要在使用期间访问你的位置以进行配送定位</string>
 	<key>NSLocationAlwaysUsageDescription</key>
 	<string>用于后台定位</string>
+	<key>NSCameraUsageDescription</key>
+	<string>需要使用你的相机用于拍照识别与送达凭证</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>需要访问你的照片以选择图片进行识别</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

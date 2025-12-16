@@ -82,6 +82,10 @@ const RiderSchema = new mongoose_1.Schema({
         type: String,
         enum: ['development', 'production'],
         default: 'development'
+    },
+    quickMessages: {
+        type: [String],
+        default: []
     }
 }, {
     timestamps: true
