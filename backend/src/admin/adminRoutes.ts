@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import jwt from 'jsonwebtoken';
 import { verifyToken } from '../utils/jwt';
 import { v4 as uuidv4 } from 'uuid';
-import OrderTracking from '../models/OrderTracking';
+import OrderTracking, { ChatMessage } from '../models/OrderTracking';
 import Rider from '../models/Rider';
 import { websocketService } from '../index';
 import path from 'path';
@@ -368,10 +368,46 @@ async function adminRoutes(fastify: FastifyInstance) {
         createdAt: o.createdAt,
         kitchenCompletedAt: o.kitchenCompletedAt,
         pickedUpAt: o.pickedUpAt,
-        deliveredAt: o.deliveredAt
+        deliveredAt: o.deliveredAt,
+        deliveryMethod: o.deliveryMethod
       }));
     }
   );
+
+  // 获取送达凭证（图片与留言）
+  fastify.get('/api/v1/admin/order/:uuid/delivery-proof', { onRequest: verifyAdmin }, async (request, reply) => {
+    try {
+      const { uuid } = request.params as any;
+      const order = await OrderTracking.findOne({ uuid });
+      if (!order) {
+        return reply.status(404).send({ error: '订单未找到' });
+      }
+      const method = order.deliveryMethod || null;
+      let photo: string | null = null;
+      let messageText: string | null = null;
+      if (method === 'LeftAtPlace') {
+        const keys = [order.orderId, order.uuid].filter(Boolean);
+        const msgs = await ChatMessage
+          .find({ orderId: { $in: keys }, sender: 'rider' })
+          .sort({ timestamp: -1 })
+          .limit(100)
+          .lean();
+        for (const m of msgs) {
+          const s = String(m.message || '');
+          if (!photo && s.startsWith('data:image/')) {
+            photo = s;
+          } else if (!messageText && !s.startsWith('data:image/')) {
+            messageText = s;
+          }
+          if (photo && messageText) break;
+        }
+      }
+      return { deliveryMethod: method, deliveredAt: order.deliveredAt || null, photo, message: messageText };
+    } catch (e) {
+      request.log.error(e);
+      return reply.status(500).send({ error: '获取送达凭证失败' });
+    }
+  });
 
   // 获取外部商城订单链接
   fastify.post<{ Body: { orderId: string } }>(
@@ -773,6 +809,19 @@ async function adminRoutes(fastify: FastifyInstance) {
               <div class="flex"><span class="text-gray-500 w-20">总额:</span> <span class="font-bold text-lg text-red-600" id="detailTotal"></span></div>
             </div>
           </div>
+
+          <div class="bg-gray-50 p-4 rounded-lg">
+            <h4 class="font-semibold text-gray-700 mb-3 border-b pb-2">送达信息</h4>
+            <div class="space-y-2 text-sm">
+              <div class="flex"><span class="text-gray-500 w-20">方式:</span> <span class="font-medium" id="detailDeliveryMethod">-</span></div>
+              <div id="detailDeliveryPhotoWrap" class="mt-2 hidden">
+                <img id="detailDeliveryPhoto" alt="送达照片" class="w-full rounded-lg border border-blue-300" />
+              </div>
+              <div id="detailDeliveryMessageWrap" class="mt-2 hidden">
+                <div id="detailDeliveryMessage" class="text-sm p-2 border border-blue-300 rounded"></div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- 右侧：时间线与骑手 -->
@@ -1038,7 +1087,10 @@ async function adminRoutes(fastify: FastifyInstance) {
             <td class="px-6 py-4 whitespace-nowrap">
               <div class="flex flex-col space-y-1">
                 <div>\${statusMap[o.status] || o.status}</div>
-                <div class="text-xs text-gray-500">\${o.riderId ? '<i class="fas fa-motorcycle mr-1"></i>' + o.riderId : '<span class="text-gray-400">未接单</span>'}</div>
+                <div class="text-xs text-gray-500">\${o.riderId ? '<i class=\"fas fa-motorcycle mr-1\"></i>' + o.riderId : '<span class=\"text-gray-400\">未接单</span>'}</div>
+                <div class="text-xs \${o.deliveryMethod ? (o.deliveryMethod === 'LeftAtPlace' ? 'text-blue-600' : 'text-green-600') : 'text-gray-400'}">
+                  送达方式：\${o.deliveryMethod ? (o.deliveryMethod === 'LeftAtPlace' ? '放置送达' : '当面交付') : '-'}
+                </div>
               </div>
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
@@ -1094,6 +1146,15 @@ async function adminRoutes(fastify: FastifyInstance) {
       document.getElementById('detailItems').textContent = order.itemsSummary || '-';
       document.getElementById('detailTotal').textContent = '¥' + order.orderTotal;
 
+      // 送达信息
+      const dm = order.deliveryMethod ? (order.deliveryMethod === 'LeftAtPlace' ? '放置送达' : '当面交付') : '-';
+      document.getElementById('detailDeliveryMethod').textContent = dm;
+      document.getElementById('detailDeliveryPhotoWrap').classList.add('hidden');
+      document.getElementById('detailDeliveryMessageWrap').classList.add('hidden');
+      if (order.deliveryMethod === 'LeftAtPlace') {
+        loadDeliveryProof(order.uuid);
+      }
+
       // 时间线
       document.getElementById('detailTimeCreated').textContent = new Date(order.createdAt).toLocaleString();
 
@@ -1147,6 +1208,25 @@ async function adminRoutes(fastify: FastifyInstance) {
       } finally {
         btn.innerHTML = originalText;
         btn.disabled = false;
+      }
+    }
+
+    async function loadDeliveryProof(uuid) {
+      try {
+        const res = await request('/api/v1/admin/order/' + uuid + '/delivery-proof');
+        if (res && res.deliveryMethod === 'LeftAtPlace') {
+          if (res.photo) {
+            const img = document.getElementById('detailDeliveryPhoto');
+            img.src = res.photo;
+            document.getElementById('detailDeliveryPhotoWrap').classList.remove('hidden');
+          }
+          if (res.message) {
+            document.getElementById('detailDeliveryMessage').textContent = res.message;
+            document.getElementById('detailDeliveryMessageWrap').classList.remove('hidden');
+          }
+        }
+      } catch (e) {
+        console.error('加载送达凭证失败', e);
       }
     }
 
