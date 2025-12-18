@@ -413,7 +413,7 @@ export function setupWebSocketServer(server: HttpServer) {
             const envSel = (rider as any)?.pushEnv || (process.env.APNS_ENV || 'sandbox');
             console.log('apns:prepareChatPush', { riderId: ot.riderId, tokens: tokens, env: envSel });
             if (tokens !== "") {
-              await sendApnsEnv(tokens, envSel, `顾客 ${ot.customerName || ''}`, chatText, { type: 'chatMessage', orderId: ot.orderId, uuid: ot.uuid });
+              await sendApnsEnv(tokens, envSel, `customer ${ot.customerName || ''}`, chatText, { type: 'chatMessage', orderId: ot.orderId, uuid: ot.uuid });
             } else {
               console.log('apns:skipChatPush', { riderId: ot.riderId });
             }
@@ -606,7 +606,7 @@ export function setupWebSocketServer(server: HttpServer) {
           if (tokenOne) {
             const envSel = r.pushEnv || (process.env.APNS_ENV || 'sandbox');
             console.log('apns:prepareKitchenPush', { riderId: r.riderId, tokenPrefix: tokenOne.slice(0, 12), env: envSel });
-            await sendApnsEnv(tokenOne, envSel, '新订单可接', `订单 ${order.orderId}`, { type: 'orderAvailable', orderId: order.orderId, uuid: order.uuid });
+            await sendApnsEnv(tokenOne, envSel, 'New Order', `order ${order.orderId}`, { type: 'orderAvailable', orderId: order.orderId, uuid: order.uuid });
           }
         }
       });

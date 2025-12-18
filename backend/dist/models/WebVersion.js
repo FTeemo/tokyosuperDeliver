@@ -38,6 +38,7 @@ const WebVersionSchema = new mongoose_1.Schema({
     _id: { type: String, default: 'webVersion' },
     version: { type: String, required: true },
     cdnBase: { type: String, default: '' },
+    zipUrl: { type: String, default: '' },
     updatedAt: { type: Date, default: () => new Date() },
     updatedBy: { type: String, default: '' }
 });

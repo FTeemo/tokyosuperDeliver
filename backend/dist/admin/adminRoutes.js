@@ -39,7 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const jwt_1 = require("../utils/jwt");
 const uuid_1 = require("uuid");
-const OrderTracking_1 = __importDefault(require("../models/OrderTracking"));
+const OrderTracking_1 = __importStar(require("../models/OrderTracking"));
 const index_1 = require("../index");
 const path_1 = __importDefault(require("path"));
 const WebVersion_1 = __importDefault(require("../models/WebVersion"));
@@ -75,27 +75,34 @@ const verifyRider = async (request, reply) => {
     request.riderId = decoded.riderId;
 };
 async function adminRoutes(fastify) {
+    const cleanStr = (s) => (typeof s === 'string' ? s.trim().replace(/^`+|`+$/g, '') : '');
     fastify.get('/api/v1/app/web-version', async (request, reply) => {
         try {
             const doc = await WebVersion_1.default.findById('webVersion');
             if (doc) {
-                return { version: doc.version, cdnBase: doc.cdnBase || '' };
+                return { version: cleanStr(doc.version), cdnBase: cleanStr(doc.cdnBase || ''), zip: cleanStr(doc.zipUrl || '') };
             }
         }
         catch (e) {
             request.log.error(e);
         }
-        return { version: process.env.WEB_VERSION || '', cdnBase: process.env.WEB_CDN_BASE || '' };
+        return { version: cleanStr(process.env.WEB_VERSION || ''), cdnBase: cleanStr(process.env.WEB_CDN_BASE || ''), zip: cleanStr(process.env.WEB_ZIP_URL || '') };
     });
     fastify.post('/api/v1/admin/web-version', { onRequest: verifyAdmin }, async (request, reply) => {
-        const { version, cdnBase } = request.body || {};
+        const raw = request.body || {};
+        const version = cleanStr(raw.version);
+        const zip = cleanStr(raw.zip || '');
         if (!version || typeof version !== 'string') {
             return reply.status(400).send({ error: '缺少版本号 version' });
         }
         const adminUser = request.adminUser || '';
-        const updated = await WebVersion_1.default.findByIdAndUpdate('webVersion', { version, cdnBase: typeof cdnBase === 'string' ? cdnBase : undefined, updatedAt: new Date(), updatedBy: adminUser }, { upsert: true, new: true, setDefaultsOnInsert: true });
-        request.log.info({ version: updated.version, cdnBase: updated.cdnBase }, 'Web版本已更新');
-        return { ok: true, version: updated.version, cdnBase: updated.cdnBase };
+        const updated = await WebVersion_1.default.findByIdAndUpdate('webVersion', { version, zipUrl: zip || undefined, updatedAt: new Date(), updatedBy: adminUser }, { upsert: true, new: true, setDefaultsOnInsert: true });
+        request.log.info({ version: updated.version, zip: updated.zipUrl }, 'Web版本已更新');
+        return { ok: true, version: cleanStr(updated.version), zip: cleanStr(updated.zipUrl) };
+    });
+    fastify.delete('/api/v1/admin/web-version', { onRequest: verifyAdmin }, async (request, reply) => {
+        const r = await WebVersion_1.default.deleteOne({ _id: 'webVersion' });
+        return { ok: true, deleted: r.deletedCount };
     });
     // 管理员登录
     fastify.post('/api/v1/admin/login', async (request, reply) => {
@@ -371,8 +378,46 @@ async function adminRoutes(fastify) {
             createdAt: o.createdAt,
             kitchenCompletedAt: o.kitchenCompletedAt,
             pickedUpAt: o.pickedUpAt,
-            deliveredAt: o.deliveredAt
+            deliveredAt: o.deliveredAt,
+            deliveryMethod: o.deliveryMethod
         }));
+    });
+    // 获取送达凭证（图片与留言）
+    fastify.get('/api/v1/admin/order/:uuid/delivery-proof', { onRequest: verifyAdmin }, async (request, reply) => {
+        try {
+            const { uuid } = request.params;
+            const order = await OrderTracking_1.default.findOne({ uuid });
+            if (!order) {
+                return reply.status(404).send({ error: '订单未找到' });
+            }
+            const method = order.deliveryMethod || null;
+            let photo = null;
+            let messageText = null;
+            if (method === 'LeftAtPlace') {
+                const keys = [order.orderId, order.uuid].filter(Boolean);
+                const msgs = await OrderTracking_1.ChatMessage
+                    .find({ orderId: { $in: keys }, sender: 'rider' })
+                    .sort({ timestamp: -1 })
+                    .limit(100)
+                    .lean();
+                for (const m of msgs) {
+                    const s = String(m.message || '');
+                    if (!photo && s.startsWith('data:image/')) {
+                        photo = s;
+                    }
+                    else if (!messageText && !s.startsWith('data:image/')) {
+                        messageText = s;
+                    }
+                    if (photo && messageText)
+                        break;
+                }
+            }
+            return { deliveryMethod: method, deliveredAt: order.deliveredAt || null, photo, message: messageText };
+        }
+        catch (e) {
+            request.log.error(e);
+            return reply.status(500).send({ error: '获取送达凭证失败' });
+        }
     });
     // 获取外部商城订单链接
     fastify.post('/api/v1/admin/external-link', { onRequest: verifyAdmin }, async (request, reply) => {
@@ -473,7 +518,7 @@ async function adminRoutes(fastify) {
         <i class="fas fa-motorcycle w-6"></i> <span class="ml-2">骑手注册</span>
       </a>
       <a href="#" onclick="switchTab('webupdate')" id="nav-webupdate" class="sidebar-link flex items-center py-3 px-6 text-gray-300">
-        <i class="fas fa-cloud-upload-alt w-6"></i> <span class="ml-2">前端热更新</span>
+        <i class="fas fa-cloud-upload-alt w-6"></i> <span class="ml-2">骑手app热更新</span>
       </a>
     </nav>
     <div class="p-4 border-t border-gray-800">
@@ -648,17 +693,18 @@ async function adminRoutes(fastify) {
         <div class="card max-w-2xl p-6">
           <div class="space-y-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">当前版本 / CDN</label>
-              <div id="currentWebVersion" class="text-sm text-gray-600">版本: -，CDN: -</div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">当前版本 / ZIP</label>
+              <div id="currentWebVersion" class="text-sm text-gray-600">版本: -，ZIP: -</div>
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">新版本号</label>
               <input id="webVersionInput" type="text" placeholder="例如: 2025.12.16-01" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
             </div>
+            
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">CDN 基座地址</label>
-              <input id="webCdnBaseInput" type="text" placeholder="例如: https://your-backend/app/ 或 https://cdn.example.com/app/" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
-              <p class="text-xs text-gray-400 mt-1">建议将前端 dist 静态托管在后端 /app/，或独立 CDN。</p>
+              <label class="block text-sm font-medium text-gray-700 mb-1">ZIP 包地址</label>
+              <input id="webZipInput" type="text" placeholder="例如: https://your-backend/app/web-2025.12.17-001.zip" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+              <p class="text-xs text-gray-400 mt-1">用于原生 OTA 更新，需可直接下载。</p>
             </div>
             <div class="flex gap-3">
               <button onclick="loadWebUpdate()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded">刷新当前</button>
@@ -755,6 +801,19 @@ async function adminRoutes(fastify) {
             <div class="space-y-2 text-sm">
               <div class="flex"><span class="text-gray-500 w-20">摘要:</span> <span class="font-medium" id="detailItems"></span></div>
               <div class="flex"><span class="text-gray-500 w-20">总额:</span> <span class="font-bold text-lg text-red-600" id="detailTotal"></span></div>
+            </div>
+          </div>
+
+          <div class="bg-gray-50 p-4 rounded-lg">
+            <h4 class="font-semibold text-gray-700 mb-3 border-b pb-2">送达信息</h4>
+            <div class="space-y-2 text-sm">
+              <div class="flex"><span class="text-gray-500 w-20">方式:</span> <span class="font-medium" id="detailDeliveryMethod">-</span></div>
+              <div id="detailDeliveryPhotoWrap" class="mt-2 hidden">
+                <img id="detailDeliveryPhoto" alt="送达照片" class="w-full rounded-lg border border-blue-300" />
+              </div>
+              <div id="detailDeliveryMessageWrap" class="mt-2 hidden">
+                <div id="detailDeliveryMessage" class="text-sm p-2 border border-blue-300 rounded"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -961,11 +1020,12 @@ async function adminRoutes(fastify) {
     // 前端热更新：加载当前版本
     async function loadWebUpdate() {
       try {
-        const data = await request('/api/v1/app/web-version');
+        const data = await request('/api/v1/app/web-version','GET');
         const verEl = document.getElementById('currentWebVersion');
-        verEl.textContent = '版本: ' + (data.version || '-') + '，CDN: ' + (data.cdnBase || '-');
+        verEl.textContent = '版本: ' + (data.version || '-') + '，ZIP: ' + (data.zip || '-') ;
         document.getElementById('webVersionInput').value = data.version || '';
-        document.getElementById('webCdnBaseInput').value = data.cdnBase || '';
+        const zipInput = document.getElementById('webZipInput');
+        if (zipInput) zipInput.value = data.zip || '';
       } catch (e) {
         document.getElementById('currentWebVersion').textContent = '获取失败';
       }
@@ -974,7 +1034,7 @@ async function adminRoutes(fastify) {
     // 前端热更新：提交更新
     async function updateWebVersion() {
       const version = (document.getElementById('webVersionInput').value || '').trim();
-      const cdnBase = (document.getElementById('webCdnBaseInput').value || '').trim();
+      const zip = (document.getElementById('webZipInput').value || '').trim();
       const msgEl = document.getElementById('webUpdateMsg');
       if (!version) {
         msgEl.innerHTML = '<span class="text-red-600">版本号不能为空</span>';
@@ -982,9 +1042,9 @@ async function adminRoutes(fastify) {
       }
       msgEl.innerHTML = '<span class="text-gray-600">提交中...</span>';
       try {
-        const res = await request('/api/v1/admin/web-version', 'POST', { version, cdnBase });
-        msgEl.innerHTML = '<span class="text-green-600">已更新：版本 ' + (res.version || '-') + '，CDN ' + (res.cdnBase || '-') + '</span>';
-        document.getElementById('currentWebVersion').textContent = '版本: ' + (res.version || '-') + '，CDN: ' + (res.cdnBase || '-');
+        const res = await request('/api/v1/admin/web-version', 'POST', { version, zip });
+        msgEl.innerHTML = '<span class="text-green-600">已更新：版本 ' + (res.version || '-') + '，ZIP ' + (res.zip || '-') + '</span>';
+        document.getElementById('currentWebVersion').textContent = '版本: ' + (res.version || '-') + '，ZIP: ' + (res.zip || '-') ;
       } catch (e) {
         msgEl.innerHTML = '<span class="text-red-600">更新失败</span>';
       }
@@ -1022,7 +1082,10 @@ async function adminRoutes(fastify) {
             <td class="px-6 py-4 whitespace-nowrap">
               <div class="flex flex-col space-y-1">
                 <div>\${statusMap[o.status] || o.status}</div>
-                <div class="text-xs text-gray-500">\${o.riderId ? '<i class="fas fa-motorcycle mr-1"></i>' + o.riderId : '<span class="text-gray-400">未接单</span>'}</div>
+                <div class="text-xs text-gray-500">\${o.riderId ? '<i class=\"fas fa-motorcycle mr-1\"></i>' + o.riderId : '<span class=\"text-gray-400\">未接单</span>'}</div>
+                <div class="text-xs \${o.deliveryMethod ? (o.deliveryMethod === 'LeftAtPlace' ? 'text-blue-600' : 'text-green-600') : 'text-gray-400'}">
+                  送达方式：\${o.deliveryMethod ? (o.deliveryMethod === 'LeftAtPlace' ? '放置送达' : '当面交付') : '-'}
+                </div>
               </div>
             </td>
             <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
@@ -1078,6 +1141,15 @@ async function adminRoutes(fastify) {
       document.getElementById('detailItems').textContent = order.itemsSummary || '-';
       document.getElementById('detailTotal').textContent = '¥' + order.orderTotal;
 
+      // 送达信息
+      const dm = order.deliveryMethod ? (order.deliveryMethod === 'LeftAtPlace' ? '放置送达' : '当面交付') : '-';
+      document.getElementById('detailDeliveryMethod').textContent = dm;
+      document.getElementById('detailDeliveryPhotoWrap').classList.add('hidden');
+      document.getElementById('detailDeliveryMessageWrap').classList.add('hidden');
+      if (order.deliveryMethod === 'LeftAtPlace') {
+        loadDeliveryProof(order.uuid);
+      }
+
       // 时间线
       document.getElementById('detailTimeCreated').textContent = new Date(order.createdAt).toLocaleString();
 
@@ -1131,6 +1203,25 @@ async function adminRoutes(fastify) {
       } finally {
         btn.innerHTML = originalText;
         btn.disabled = false;
+      }
+    }
+
+    async function loadDeliveryProof(uuid) {
+      try {
+        const res = await request('/api/v1/admin/order/' + uuid + '/delivery-proof');
+        if (res && res.deliveryMethod === 'LeftAtPlace') {
+          if (res.photo) {
+            const img = document.getElementById('detailDeliveryPhoto');
+            img.src = res.photo;
+            document.getElementById('detailDeliveryPhotoWrap').classList.remove('hidden');
+          }
+          if (res.message) {
+            document.getElementById('detailDeliveryMessage').textContent = res.message;
+            document.getElementById('detailDeliveryMessageWrap').classList.remove('hidden');
+          }
+        }
+      } catch (e) {
+        console.error('加载送达凭证失败', e);
       }
     }
 

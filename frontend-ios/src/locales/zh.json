@@ -20,6 +20,9 @@
       "failed": "推送注册失败",
       "received": "收到推送"
     },
+    "updateConfirm": "发现新版本，是否更新？",
+    "updateFailed": "更新失败",
+    "updating": "更新下载中...",
     "login": {
       "success": "登录成功",
       "logout": "已退出登录",
@@ -34,6 +37,10 @@
       "language": "语言",
       "selectLanguage": "选择语言"
     }
+  },
+  "common": {
+    "updateNow": "立即更新",
+    "later": "稍后"
   },
   "orders": {
     "pickupSuccess": "接单成功",
@@ -56,9 +63,12 @@
     "amount": "订单总额",
     "customer": "客户",
     "address": "地址",
+    "phone": "联系电话",
     "confirmPickup": "确认接单",
     "confirmDeliver": "确认送达",
     "enterChat": "进入聊天",
+    "callCustomer": "拨打电话",
+    "noPhone": "缺少联系电话",
     "deliverMethod": "选择送达方式",
     "deliverFace": "当面交付",
     "deliverPlace": "放置送达",
@@ -66,9 +76,28 @@
     "pickupConfirmContent": "您确认要接取此订单吗？",
     "pickupFailed": "接单失败",
     "pickingUp": "接单中...",
+    "cameraError": "相机错误",
+    "photoSaved": "已拍照",
+    "recognizing": "识别中...",
+    "ocrResult": "识别结果",
     "items": "商品详情",
     "recipientAddress": "收货地址",
     "customerName": "客户姓名"
+  },
+  "deliver": {
+    "wsUnavailable": "连接不可用",
+    "sendFailed": "发送失败",
+    "deliveredAndSent": "已送达（指定位置），消息已发送",
+    "completeFailed": "完成失败",
+    "quickAdded": "快捷消息已添加",
+    "addFailed": "添加失败",
+    "photoAlt": "配送照片",
+    "noPhoto": "未拍照",
+    "quickTitle": "快捷消息",
+    "addQuickPlaceholder": "添加快捷消息",
+    "addQuickButton": "添加",
+    "enterMessagePlaceholder": "输入要发送给顾客的消息",
+    "completeButton": "完成"
   },
   "location": {
     "permissionDenied": "用户拒绝了地理定位请求",
@@ -85,7 +114,7 @@
     "fetchFailed": "获取位置失败",
     "latitude": "纬度",
     "longitude": "经度",
-    "sendUpdate": "发送位置更新",
+    "sendUpdate": "手动位置更新",
     "history": "位置更新记录",
     "noHistory": "暂无位置更新记录",
     "sent": "已发送",

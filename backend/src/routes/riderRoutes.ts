@@ -130,13 +130,13 @@ async function riderRoutes(fastify: FastifyInstance) {
       const pendingOrders = await OrderTracking.find({ 
         isKitchenCompleted: true,
         riderId: null
-      }).select('uuid orderId recipientAddress itemsSummary orderTotal status customerName');
+      }).select('uuid orderId recipientAddress itemsSummary orderTotal status customerName phone');
       
       // 获取该骑手已接单但未完成的订单（配送中）
       const riderOrders = await OrderTracking.find({ 
         riderId: tokenRiderId,
         status: { $in: ['Delivering'] } // 只显示配送中的订单，已完成的不显示
-      }).select('uuid orderId recipientAddress itemsSummary orderTotal status customerName');
+      }).select('uuid orderId recipientAddress itemsSummary orderTotal status customerName phone');
       
       // 合并两种订单
       const allOrders = [...pendingOrders, ...riderOrders];

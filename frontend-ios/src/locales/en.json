@@ -20,6 +20,9 @@
       "failed": "Push Registration Failed",
       "received": "Push Received"
     },
+    "updateConfirm": "New version available. Update now?",
+    "updateFailed": "Update failed",
+    "updating": "Downloading update...",
     "login": {
       "success": "Login Successful",
       "logout": "Logged Out",
@@ -34,6 +37,10 @@
       "language": "Language",
       "selectLanguage": "Select Language"
     }
+  },
+  "common": {
+    "updateNow": "Update Now",
+    "later": "Later"
   },
   "orders": {
     "pickupSuccess": "Order Picked Up",
@@ -56,9 +63,12 @@
     "amount": "Total",
     "customer": "Customer",
     "address": "Address",
-    "confirmPickup": "Accept Order",
+    "phone": "Phone",
+    "confirmPickup": "Pickup Order",
     "confirmDeliver": "Confirm Delivery",
     "enterChat": "Chat",
+    "callCustomer": "Call Customer",
+    "noPhone": "Customer phone unavailable",
     "deliverMethod": "Select Delivery Method",
     "deliverFace": "Face-to-face",
     "deliverPlace": "Leave at place",
@@ -66,9 +76,28 @@
     "pickupConfirmContent": "Are you sure you want to pick up this order?",
     "pickupFailed": "Pickup Failed",
     "pickingUp": "Picking up...",
+    "cameraError": "Camera error",
+    "photoSaved": "Photo saved",
+    "recognizing": "Recognizing...",
+    "ocrResult": "OCR Result",
     "items": "Items",
     "recipientAddress": "Recipient Address",
     "customerName": "Customer Name"
+  },
+  "deliver": {
+    "wsUnavailable": "Connection unavailable",
+    "sendFailed": "Send failed",
+    "deliveredAndSent": "Delivered (left at place), message sent",
+    "completeFailed": "Complete failed",
+    "quickAdded": "Quick message added",
+    "addFailed": "Add failed",
+    "photoAlt": "Delivery photo",
+    "noPhoto": "No photo",
+    "quickTitle": "Quick Messages",
+    "addQuickPlaceholder": "Add quick message",
+    "addQuickButton": "Add",
+    "enterMessagePlaceholder": "Enter message to customer",
+    "completeButton": "Complete"
   },
   "location": {
     "permissionDenied": "Location Permission Denied",
@@ -85,7 +114,7 @@
     "fetchFailed": "Failed to get location",
     "latitude": "Latitude",
     "longitude": "Longitude",
-    "sendUpdate": "Send Location Update",
+    "sendUpdate": "Manully Update",
     "history": "Location History",
     "noHistory": "No History",
     "sent": "Sent",

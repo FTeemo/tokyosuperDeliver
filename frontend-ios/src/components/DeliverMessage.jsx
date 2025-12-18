@@ -1,8 +1,10 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Button, Toast, Tag, TextArea } from 'antd-mobile';
+import { useTranslation } from 'react-i18next';
 import apiService from '../services/api';
 
 const DeliverMessage = ({ uuid, ws, isConnected, riderId, onBack }) => {
+  const { t } = useTranslation();
   const [photo, setPhoto] = useState('');
   const [text, setText] = useState('');
   const [quickMessages, setQuickMessages] = useState([]);
@@ -29,14 +31,14 @@ const DeliverMessage = ({ uuid, ws, isConnected, riderId, onBack }) => {
 
   const sendWsMessage = (message) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-      Toast.show({ content: '连接不可用', position: 'top' });
+      Toast.show({ content: t('deliver.wsUnavailable'), position: 'top' });
       return false;
     }
     try {
       ws.send(JSON.stringify({ type: 'chatMessage', orderId: uuid, message, timestamp: Date.now() }));
       return true;
     } catch (e) {
-      Toast.show({ content: e?.message || '发送失败', position: 'top' });
+      Toast.show({ content: e?.message || t('deliver.sendFailed'), position: 'top' });
       return false;
     }
   };
@@ -46,29 +48,29 @@ const DeliverMessage = ({ uuid, ws, isConnected, riderId, onBack }) => {
       if (photo) {
         sendWsMessage(photo);
       }
-      const t = (text || '').trim();
-      if (t) {
-        sendWsMessage(t);
+      const trimmedText = (text || '').trim();
+      if (trimmedText) {
+        sendWsMessage(trimmedText);
       }
       await apiService.deliverOrder(uuid, 'LeftAtPlace');
-      Toast.show({ content: '已送达（指定位置），消息已发送', position: 'top' });
+      Toast.show({ content: t('deliver.deliveredAndSent'), position: 'top' });
       try { localStorage.removeItem('deliverPhotoBase64'); } catch {}
       onBack && onBack();
     } catch (e) {
-      Toast.show({ content: e?.message || '完成失败', position: 'top' });
+      Toast.show({ content: e?.message || t('deliver.completeFailed'), position: 'top' });
     }
   };
 
   const addQuickMessage = async () => {
-    const t = (adding || '').trim();
-    if (!t) return;
+    const trimmed = (adding || '').trim();
+    if (!trimmed) return;
     try {
-      const res = await apiService.addQuickMessage(t);
+      const res = await apiService.addQuickMessage(trimmed);
       setQuickMessages(res.quickMessages || []);
       setAdding('');
-      Toast.show({ content: '快捷消息已添加', position: 'top' });
+      Toast.show({ content: t('deliver.quickAdded'), position: 'top' });
     } catch (e) {
-      Toast.show({ content: e?.message || '添加失败', position: 'top' });
+      Toast.show({ content: e?.message || t('deliver.addFailed'), position: 'top' });
     }
   };
 
@@ -76,16 +78,16 @@ const DeliverMessage = ({ uuid, ws, isConnected, riderId, onBack }) => {
     <div style={{ padding: 12 }}>
       <div style={{ marginBottom: 12 }}>
         {photo ? (
-          <img alt="配送照片" src={photo} style={{ width: '100%', borderRadius: 12 }} />
+          <img alt={t('deliver.photoAlt') || 'Photo'} src={photo} style={{ width: '100%', borderRadius: 12 }} />
         ) : (
-          <div style={{ color: '#999' }}>未拍照</div>
+          <div style={{ color: '#999' }}>{t('deliver.noPhoto')}</div>
         )}
       </div>
       <div style={{ marginBottom: 12 }}>
-        <div style={{ marginBottom: 8, fontSize: 14, color: '#666' }}>快捷消息</div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ marginBottom: 8, fontSize: 14, color: '#666' }}>{t('deliver.quickTitle')}</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', width: '100%', maxWidth: 'calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 24px)', margin: '0 auto' }}>
           {quickMessages.map((m, idx) => (
-            <Tag key={idx} onClick={() => setText((prev) => (prev ? prev + '\n' + m : m))}>
+            <Tag key={idx} style={{ whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere', maxWidth: '100%' }} onClick={() => setText((prev) => (prev ? prev + '\n' + m : m))}>
               {m}
             </Tag>
           ))}
@@ -95,21 +97,21 @@ const DeliverMessage = ({ uuid, ws, isConnected, riderId, onBack }) => {
         <TextArea
           value={adding}
           onChange={setAdding}
-          placeholder="添加快捷消息"
+          placeholder={t('deliver.addQuickPlaceholder')}
           autoSize={{ minRows: 2, maxRows: 6 }}
           style={{ flex: 1, border: '1px solid #1677ff', borderRadius: 8 }}
         />
-        <Button color="primary" onClick={addQuickMessage}>添加</Button>
+        <Button color="primary" onClick={addQuickMessage}>{t('deliver.addQuickButton')}</Button>
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
         <TextArea
           value={text}
           onChange={setText}
-          placeholder="输入要发送给顾客的消息"
+          placeholder={t('deliver.enterMessagePlaceholder')}
           autoSize={{ minRows: 3, maxRows: 8 }}
           style={{ flex: 1, border: '1px solid #1677ff', borderRadius: 8 }}
         />
-        <Button color="success" onClick={handleComplete}>完成</Button>
+        <Button color="success" onClick={handleComplete}>{t('deliver.completeButton')}</Button>
       </div>
     </div>
   );

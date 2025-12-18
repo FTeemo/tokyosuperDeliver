@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import './App.css';
-import { Toast, NavBar, Button, ConfigProvider } from 'antd-mobile';
+import { Toast, NavBar, Button, ConfigProvider, Dialog, ProgressBar } from 'antd-mobile';
 import zhCN from 'antd-mobile/es/locales/zh-CN';
 import enUS from 'antd-mobile/es/locales/en-US';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
@@ -11,6 +11,8 @@ import RiderLocation from './components/RiderLocation';
 import RiderChat from './components/RiderChat';
 import DeliverMessage from './components/DeliverMessage';
 import apiService from './services/api';
+import { Capacitor } from '@capacitor/core';
+import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { PushNotifications } from '@capacitor/push-notifications';
 import './i18n';
 import { useTranslation } from 'react-i18next';
@@ -31,23 +33,58 @@ function App() {
   const [chatAlert, setChatAlert] = useState(null);
   const chatTimerRef = useRef(null);
   const [hideHeaderFullScreen, setHideHeaderFullScreen] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState(null);
+
+  useEffect(() => {
+    try {
+      const isNative = Capacitor.getPlatform() !== 'web';
+      if (isNative) {
+        void CapacitorUpdater.notifyAppReady();
+      }
+    } catch {}
+  }, []);
 
   const checkWebUpdate = async () => {
     try {
+      const isNative = Capacitor.getPlatform() !== 'web';
+      if (!isNative) return;
       const localVersion = localStorage.getItem('web_version') || '';
       const res = await apiService.getWebVersion();
       const version = res?.version || '';
-      if (!version) return;
+      const zip = (res?.zip || import.meta?.env?.VITE_WEB_ZIP_URL);
+      if (!version || !zip) return;
       const key = `web_reloaded_${version}`;
       const hasReloaded = sessionStorage.getItem(key) === '1';
       if (version !== localVersion && !hasReloaded) {
-        localStorage.setItem('web_version', version);
-        sessionStorage.setItem(key, '1');
-        const cdn = (res?.cdnBase || import.meta?.env?.VITE_WEB_CDN_BASE);
-        if (cdn) {
-          window.location.replace(cdn);
-        } else {
-          window.location.reload();
+        const ok = await Dialog.confirm({
+          content: (t('app.updateConfirm') || `发现新版本 ${version}，是否更新？`),
+          // cancelText: (t('common.later') || '稍后'),
+          confirmText: (t('common.updateNow') || '立即更新')
+        });
+        if (!ok) return;
+        setUpdateProgress(0);
+        let l1 = null;
+        let l2 = null;
+        let l3 = null;
+        try { l1 = await CapacitorUpdater.addListener?.('download', (ev) => { const p = typeof ev?.percent === 'number' ? ev.percent : null; if (p != null) setUpdateProgress(p); }); } catch {}
+        try { l2 = await CapacitorUpdater.addListener?.('downloadComplete', () => { setUpdateProgress(100); }); } catch {}
+        try { l3 = await CapacitorUpdater.addListener?.('downloadFailed', () => { Toast.show({ content: (t('app.updateFailed') || '下载失败'), position: 'top' }); setUpdateProgress(null); }); } catch {}
+        try {
+          const info = await CapacitorUpdater.download({ url: zip, version });
+          const bundleId = info?.id;
+          if (!bundleId) {
+            throw new Error('bundleId missing from download result');
+          }
+          await CapacitorUpdater.set({ id: bundleId });
+          localStorage.setItem('web_version', version);
+          sessionStorage.setItem(key, '1');
+          setUpdateProgress(null);
+          await CapacitorUpdater.reload();
+        } catch (err) {
+          Toast.show({ content: (t('app.updateFailed') || '更新失败'), position: 'top' });
+          setUpdateProgress(null);
+        } finally {
+          try { await l1?.remove?.(); await l2?.remove?.(); await l3?.remove?.(); } catch {}
         }
       }
     } catch (e) {
@@ -382,6 +419,14 @@ function App() {
         )}
 
         <main className="app-main">
+          {updateProgress != null && (
+            <div style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top) + 4px)', left: 0, right: 0, zIndex: 10000, padding: '8px 12px' }}>
+              <div style={{ margin: '0 12px', background: 'rgba(0,0,0,0.75)', borderRadius: 12, padding: 12, color: '#fff' }}>
+                <div style={{ fontSize: 14, marginBottom: 8 }}>{t('app.updating') || '更新下载中...'}</div>
+                <ProgressBar percent={Math.max(0, Math.min(100, Number(updateProgress) || 0))} />
+              </div>
+            </div>
+          )}
           <Routes>
             <Route path="/login" element={<RiderLogin onLogin={handleLogin} />} />
             <Route path="/" element={<Navigate to={rider ? '/orders' : '/login'} replace />} />

@@ -432,25 +432,30 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
     openOcrPage();
   };
 
-  const onFileSelected = async (e) => {
-    try {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const order = currentOrderForOCRRef.current;
-      if (!order) return;
-      Toast.show({ content: t('orders.recognizing') || '识别中...', position: 'top' });
-      const res = await apiService.recognizeReceipt(file);
-      const text = res?.text || '';
-      if (text) {
-        Toast.show({ content: (t('orders.ocrResult') || '识别结果') + ': ' + String(text).slice(0, 80), position: 'top' });
-      }
-      await apiService.pickupOrder(order.uuid, riderId);
-      Toast.show({ content: t('orders.pickupSuccess') || '已取餐', position: 'top' });
-      await fetchAvailableOrders();
-    } catch (err) {
-      Toast.show({ content: err?.message || '操作失败', position: 'top' });
+const onFileSelected = async (e) => {
+  try {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const order = currentOrderForOCRRef.current;
+    if (!order) return;
+    Toast.show({ content: t('orders.recognizing') || '识别中...', position: 'top' });
+    const res = await apiService.recognizeReceipt(file);
+    const text = res?.text || '';
+    const lines = text.toLowerCase().replace('\n', ' ').replace(' ','');
+    // const orderId = lines
+    //   .map((line) => (line.includes('-') ? line : null))
+    //   .filter(Boolean)[0] || text;
+    const orderId = lines.split('tokyosuper')[1].trim().split('#')[1].trim().split('=')[0].trim().split('配')[0].trim();
+    if (text) {
+      Toast.show({ content: (t('orders.ocrResult') || '识别结果') + ': ' + String(text).slice(0, 80), position: 'top' });
     }
-  };
+    await apiService.pickupByOrderId(orderId);
+    Toast.show({ content: t('orders.pickupSuccess') || '已取餐', position: 'top' });
+    await fetchAvailableOrders();
+  } catch (err) {
+    Toast.show({ content: err?.message || '操作失败', position: 'top' });
+  }
+};
 
   const initCamera = async () => {
     try {
@@ -666,14 +671,44 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                     <span className="detail-label">{t('orders.address')}:</span>
                     <span className="detail-value">{order.recipientAddress}</span>
                   </div>
+                  {order.phone && (
+                    <div className="detail-item">
+                      <span className="detail-label">{t('orders.phone')}:</span>
+                      <span className="detail-value">{order.phone}</span>
+                    </div>
+                  )}
                 </div>
                 
-                <div className="order-actions">
+                <div className="order-actions" style={{ display: 'flex', gap: 8 }}>
                   <Button 
-                    block 
-                    color="primary" 
                     size="small"
-                    onClick={() => triggerOCRCapture(order)}
+                    color="warning"
+                    style={{ flex: 1 }}
+                    onClick={(e) => { 
+                      e.stopPropagation(); 
+                      if (order.phone) {
+                        window.location.href = `tel:${order.phone}`; 
+                      } else {
+                        Toast.show({ content: t('orders.noPhone'), position: 'top' });
+                      }
+                    }}
+                  >
+                    {t('orders.callCustomer')}
+                  </Button>
+                  <Button 
+                    size="small"
+                    color="primary" 
+                    style={{ flex: 1 }}
+                    onClick={async (e) => { 
+                      e.stopPropagation(); 
+                      try {
+                        await apiService.pickupOrder(order.uuid, riderId);
+                        Toast.show({ content: t('orders.pickupSuccess'), position: 'top' });
+                        await fetchAvailableOrders();
+                      } catch (err) {
+                        Toast.show({ content: err?.message || t('orders.pickupFailed'), position: 'top' });
+                      }
+                    }}
                   >
                     {t('orders.confirmPickup')}
                   </Button>
@@ -737,9 +772,30 @@ const AvailableOrders = ({ riderId, riderName, onOrderSelect, isConnected, sendL
                     <span className="detail-label">{t('orders.address')}:</span>
                     <span className="detail-value">{order.recipientAddress}</span>
                   </div>
+                  {order.phone && (
+                    <div className="detail-item">
+                      <span className="detail-label">{t('orders.phone')}:</span>
+                      <span className="detail-value">{order.phone}</span>
+                    </div>
+                  )}
                 </div>
                 
                 <div className="order-actions" style={{ display: 'flex', gap: 8 }}>
+                  <Button 
+                    size="small"
+                    color="warning"
+                    style={{ flex: 1 }}
+                    onClick={(e) => { 
+                      e.stopPropagation(); 
+                      if (order.phone) {
+                        window.location.href = `tel:${order.phone}`; 
+                      } else {
+                        Toast.show({ content: t('orders.noPhone'), position: 'top' });
+                      }
+                    }}
+                  >
+                    {t('orders.callCustomer')}
+                  </Button>
                   <Button 
                     size="small"
                     color="success"

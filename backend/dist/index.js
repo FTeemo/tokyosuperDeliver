@@ -39,7 +39,8 @@ app.register(static_1.default, {
     decorateReply: false
 });
 // Web 前端静态资源（用于 CDN 基座）
-const webStaticDir = process.env.WEB_STATIC_DIR || path_1.default.join(__dirname, '../../frontend-ios/dist');
+const webStaticDirRaw = process.env.WEB_STATIC_DIR || path_1.default.join(__dirname, '../../frontend-ios/dist');
+const webStaticDir = path_1.default.isAbsolute(webStaticDirRaw) ? webStaticDirRaw : path_1.default.resolve(process.cwd(), webStaticDirRaw);
 const webCdnPrefix = process.env.WEB_CDN_PREFIX || '/app/';
 app.register(static_1.default, {
     root: webStaticDir,

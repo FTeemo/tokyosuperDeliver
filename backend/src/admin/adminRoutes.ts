@@ -44,36 +44,43 @@ const verifyRider = async (request: FastifyRequest, reply: FastifyReply) => {
 };
 
 async function adminRoutes(fastify: FastifyInstance) {
+  const cleanStr = (s: any) => (typeof s === 'string' ? s.trim().replace(/^`+|`+$/g, '') : '');
   fastify.get('/api/v1/app/web-version', async (request, reply) => {
     try {
       const doc = await WebVersion.findById('webVersion');
       if (doc) {
-        return { version: doc.version, cdnBase: doc.cdnBase || '' };
+        return { version: cleanStr(doc.version), cdnBase: cleanStr(doc.cdnBase || ''), zip: cleanStr(doc.zipUrl || '') };
       }
     } catch (e: any) {
       request.log.error(e);
     }
-    return { version: process.env.WEB_VERSION || '', cdnBase: process.env.WEB_CDN_BASE || '' };
+    return { version: cleanStr(process.env.WEB_VERSION || ''), cdnBase: cleanStr(process.env.WEB_CDN_BASE || ''), zip: cleanStr(process.env.WEB_ZIP_URL || '') };
   });
 
-  fastify.post<{ Body: { version: string; cdnBase?: string } }>(
+  fastify.post<{ Body: { version: string; zip?: string } }>(
     '/api/v1/admin/web-version',
     { onRequest: verifyAdmin },
     async (request, reply) => {
-      const { version, cdnBase } = request.body || ({} as any);
+      const raw = request.body || ({} as any);
+      const version = cleanStr(raw.version);
+      const zip = cleanStr(raw.zip || '');
       if (!version || typeof version !== 'string') {
         return reply.status(400).send({ error: '缺少版本号 version' });
       }
       const adminUser = (request as any).adminUser || '';
       const updated = await WebVersion.findByIdAndUpdate(
         'webVersion',
-        { version, cdnBase: typeof cdnBase === 'string' ? cdnBase : undefined, updatedAt: new Date(), updatedBy: adminUser },
+        { version, zipUrl: zip || undefined, updatedAt: new Date(), updatedBy: adminUser },
         { upsert: true, new: true, setDefaultsOnInsert: true }
       );
-      request.log.info({ version: updated.version, cdnBase: updated.cdnBase }, 'Web版本已更新');
-      return { ok: true, version: updated.version, cdnBase: updated.cdnBase };
+      request.log.info({ version: updated.version, zip: updated.zipUrl }, 'Web版本已更新');
+      return { ok: true, version: cleanStr(updated.version), zip: cleanStr(updated.zipUrl) };
     }
   );
+  fastify.delete('/api/v1/admin/web-version', { onRequest: verifyAdmin }, async (request, reply) => {
+    const r = await WebVersion.deleteOne({ _id: 'webVersion' });
+    return { ok: true, deleted: r.deletedCount };
+  });
   // 管理员登录
   fastify.post<{ Body: AdminLoginBody }>('/api/v1/admin/login', async (request, reply) => {
     const { username, password } = request.body;
@@ -700,17 +707,18 @@ async function adminRoutes(fastify: FastifyInstance) {
         <div class="card max-w-2xl p-6">
           <div class="space-y-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">当前版本 / CDN</label>
-              <div id="currentWebVersion" class="text-sm text-gray-600">版本: -，CDN: -</div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">当前版本 / ZIP</label>
+              <div id="currentWebVersion" class="text-sm text-gray-600">版本: -，ZIP: -</div>
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">新版本号</label>
               <input id="webVersionInput" type="text" placeholder="例如: 2025.12.16-01" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
             </div>
+            
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">CDN 基座地址</label>
-              <input id="webCdnBaseInput" type="text" placeholder="例如: https://your-backend/app/ 或 https://cdn.example.com/app/" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
-              <p class="text-xs text-gray-400 mt-1">建议将前端 dist 静态托管在后端 /app/，或独立 CDN。</p>
+              <label class="block text-sm font-medium text-gray-700 mb-1">ZIP 包地址</label>
+              <input id="webZipInput" type="text" placeholder="例如: https://your-backend/app/web-2025.12.17-001.zip" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none">
+              <p class="text-xs text-gray-400 mt-1">用于原生 OTA 更新，需可直接下载。</p>
             </div>
             <div class="flex gap-3">
               <button onclick="loadWebUpdate()" class="bg-gray-200 hover:bg-gray-300 text-gray-800 px-4 py-2 rounded">刷新当前</button>
@@ -1026,11 +1034,12 @@ async function adminRoutes(fastify: FastifyInstance) {
     // 前端热更新：加载当前版本
     async function loadWebUpdate() {
       try {
-        const data = await request('/api/v1/app/web-version');
+        const data = await request('/api/v1/app/web-version','GET');
         const verEl = document.getElementById('currentWebVersion');
-        verEl.textContent = '版本: ' + (data.version || '-') + '，CDN: ' + (data.cdnBase || '-');
+        verEl.textContent = '版本: ' + (data.version || '-') + '，ZIP: ' + (data.zip || '-') ;
         document.getElementById('webVersionInput').value = data.version || '';
-        document.getElementById('webCdnBaseInput').value = data.cdnBase || '';
+        const zipInput = document.getElementById('webZipInput');
+        if (zipInput) zipInput.value = data.zip || '';
       } catch (e) {
         document.getElementById('currentWebVersion').textContent = '获取失败';
       }
@@ -1039,7 +1048,7 @@ async function adminRoutes(fastify: FastifyInstance) {
     // 前端热更新：提交更新
     async function updateWebVersion() {
       const version = (document.getElementById('webVersionInput').value || '').trim();
-      const cdnBase = (document.getElementById('webCdnBaseInput').value || '').trim();
+      const zip = (document.getElementById('webZipInput').value || '').trim();
       const msgEl = document.getElementById('webUpdateMsg');
       if (!version) {
         msgEl.innerHTML = '<span class="text-red-600">版本号不能为空</span>';
@@ -1047,9 +1056,9 @@ async function adminRoutes(fastify: FastifyInstance) {
       }
       msgEl.innerHTML = '<span class="text-gray-600">提交中...</span>';
       try {
-        const res = await request('/api/v1/admin/web-version', 'POST', { version, cdnBase });
-        msgEl.innerHTML = '<span class="text-green-600">已更新：版本 ' + (res.version || '-') + '，CDN ' + (res.cdnBase || '-') + '</span>';
-        document.getElementById('currentWebVersion').textContent = '版本: ' + (res.version || '-') + '，CDN: ' + (res.cdnBase || '-');
+        const res = await request('/api/v1/admin/web-version', 'POST', { version, zip });
+        msgEl.innerHTML = '<span class="text-green-600">已更新：版本 ' + (res.version || '-') + '，ZIP ' + (res.zip || '-') + '</span>';
+        document.getElementById('currentWebVersion').textContent = '版本: ' + (res.version || '-') + '，ZIP: ' + (res.zip || '-') ;
       } catch (e) {
         msgEl.innerHTML = '<span class="text-red-600">更新失败</span>';
       }
