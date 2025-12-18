@@ -70,6 +70,9 @@ const RiderSchema = new mongoose_1.Schema({
             required: true
         }
     },
+    locationUpdatedAt: {
+        type: Date
+    },
     deviceTokens: {
         type: [String],
         default: []

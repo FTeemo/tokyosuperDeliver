@@ -61,7 +61,7 @@ function setupWebSocketServer(server) {
         ws.on('message', async (data) => {
             try {
                 const message = JSON.parse(data.toString());
-                console.log(message);
+                // console.log(message)
                 switch (message.type) {
                     case 'auth':
                         handleAuth(ws, message);
@@ -214,7 +214,7 @@ function setupWebSocketServer(server) {
     // 处理骑手位置更新消息
     async function handleRiderLocationUpdate(message) {
         const { riderId, latitude, longitude } = message;
-        console.log(riderId, latitude, longitude);
+        // console.log(riderId, latitude, longitude);
         try {
             // 更新骑手位置到数据库
             await Rider_1.default.updateOne({ riderId }, {
@@ -314,7 +314,7 @@ function setupWebSocketServer(server) {
                         const envSel = rider?.pushEnv || (process.env.APNS_ENV || 'sandbox');
                         console.log('apns:prepareChatPush', { riderId: ot.riderId, tokens: tokens, env: envSel });
                         if (tokens !== "") {
-                            await sendApnsEnv(tokens, envSel, `顾客 ${ot.customerName || ''}`, chatText, { type: 'chatMessage', orderId: ot.orderId, uuid: ot.uuid });
+                            await sendApnsEnv(tokens, envSel, `customer ${ot.customerName || ''}`, chatText, { type: 'chatMessage', orderId: ot.orderId, uuid: ot.uuid });
                         }
                         else {
                             console.log('apns:skipChatPush', { riderId: ot.riderId });
@@ -491,7 +491,7 @@ function setupWebSocketServer(server) {
                     if (tokenOne) {
                         const envSel = r.pushEnv || (process.env.APNS_ENV || 'sandbox');
                         console.log('apns:prepareKitchenPush', { riderId: r.riderId, tokenPrefix: tokenOne.slice(0, 12), env: envSel });
-                        await sendApnsEnv(tokenOne, envSel, '新订单可接', `订单 ${order.orderId}`, { type: 'orderAvailable', orderId: order.orderId, uuid: order.uuid });
+                        await sendApnsEnv(tokenOne, envSel, 'New Order', `order ${order.orderId}`, { type: 'orderAvailable', orderId: order.orderId, uuid: order.uuid });
                     }
                 }
             });

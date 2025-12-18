@@ -14,6 +14,7 @@ export interface IRider extends Document {
   password: string;
   status: string;
   currentLocation: ILocation;
+  locationUpdatedAt?: Date;
   deviceToken?: string;
   deviceTokens?: string[];
   pushEnv?: 'development' | 'production';
@@ -54,6 +55,9 @@ const RiderSchema: Schema = new Schema({
       index: '2dsphere',
       required: true
     }
+  },
+  locationUpdatedAt: {
+    type: Date
   },
   deviceTokens: {
     type: [String],

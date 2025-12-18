@@ -15,7 +15,7 @@ import dotenv from 'dotenv';
 // 加载环境变量
 dotenv.config();
 
-const app = fastify({ logger: true });
+const app = fastify({ logger: { level: 'warn' }, disableRequestLogging: true });
 
 // 注册CORS插件
 app.register(fastifyCors, {

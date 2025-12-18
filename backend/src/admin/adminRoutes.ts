@@ -115,28 +115,23 @@ async function adminRoutes(fastify: FastifyInstance) {
 
   // OCR Route (Server-side) using ppu-paddle-ocr
   // Initialize OCR service immediately (non-lazy)
-  console.log('Initializing ppu-paddle-ocr with Chinese models...');
   const { PaddleOcrService } = await import('ppu-paddle-ocr');
   // Use CPU only to avoid "Failed to load shared library" for CUDA on environments without GPU
   // Using RapidOCR Chinese V4 model from ModelScope and standard keys from PaddleOCR
   // Use local dictionary file to prevent network issues and ensure correct character mapping
   const dictPath = path.join(__dirname, 'ppocr_keys_v1.txt');
-  console.log(`Using dictionary file at: ${dictPath}`);
   
   // Verify dictionary content
   const fs = require('fs');
   try {
     const dictContent = fs.readFileSync(dictPath, 'utf-8');
     const dictLines = dictContent.split('\n');
-    console.log(`Dictionary loaded. Lines: ${dictLines.length}`);
-    console.log(`First 5 lines: ${JSON.stringify(dictLines.slice(0, 5))}`);
     // Check specific indices for "0"
     // Note: 0-based index in array = Line Number - 1
     // If "0" is at Line 26, it should be at index 25.
-    console.log(`Character at index 25 (Line 26): '${dictLines[26]}'`);
 
   } catch (e) {
-    console.error('Error reading dictionary:', e);
+    fastify.log.error({ err: e }, 'Error reading dictionary');
   }
 
   const ocrService = new PaddleOcrService({
@@ -155,7 +150,6 @@ async function adminRoutes(fastify: FastifyInstance) {
     }
   });
   await ocrService.initialize();
-  console.log('ppu-paddle-ocr initialized with Chinese support');
 
   fastify.post('/api/v1/admin/ocr', { onRequest: verifyRider }, async (request, reply) => {
     const data = await request.file();
@@ -180,14 +174,10 @@ async function adminRoutes(fastify: FastifyInstance) {
             const arrayBuffer = imageBuffer.buffer.slice(imageBuffer.byteOffset, imageBuffer.byteOffset + imageBuffer.length);
 
             // Recognize
-            console.log('Starting recognition...');
             const result = await ocrService.recognize(arrayBuffer);
-            console.log('--- RAW OCR RESULT ---');
-            console.log(JSON.stringify(result, null, 2));
-            console.log('--- END RAW OCR RESULT ---');
 
             // Cleanup temp file
-      fs.unlink(tempFilePath, (err: any) => { if (err) console.error('Failed to delete temp file:', err); });
+      fs.unlink(tempFilePath, (err: any) => { if (err) request.log.warn({ err }, 'Failed to delete temp file'); });
 
       return { text: result.text };
 
@@ -197,7 +187,6 @@ async function adminRoutes(fastify: FastifyInstance) {
           fs.unlink(tempFilePath, () => {});
       }
       request.log.error(err);
-      console.error('OCR Error:', err);
       return reply.status(500).send({ error: 'OCR Service Error: ' + (err.message || String(err)) });
     }
   });
@@ -295,6 +284,37 @@ async function adminRoutes(fastify: FastifyInstance) {
     }));
 
     return { riderStats, mallData, totalOrders };
+  });
+
+  fastify.get('/api/v1/admin/rider-locations', { onRequest: verifyAdmin }, async (request, reply) => {
+    const riders = await Rider.find({})
+      .select('riderId name status currentLocation locationUpdatedAt updatedAt')
+      .lean();
+    const result = (riders || [])
+      .filter((r: any) => {
+        const loc = r.currentLocation;
+        if (!loc || !Array.isArray(loc.coordinates) || loc.coordinates.length !== 2) return false;
+        const lon = loc.coordinates[0];
+        const lat = loc.coordinates[1];
+        if (typeof lon !== 'number' || typeof lat !== 'number') return false;
+        if (lon === 0 && lat === 0) return false;
+        return true;
+      })
+      .map((r: any) => {
+        const loc = r.currentLocation;
+        const lon = loc.coordinates[0];
+        const lat = loc.coordinates[1];
+        const updated = r.locationUpdatedAt || r.updatedAt || null;
+        return {
+          riderId: r.riderId,
+          name: r.name,
+          status: r.status,
+          longitude: lon,
+          latitude: lat,
+          locationUpdatedAt: updated
+        };
+      });
+    return { riders: result };
   });
 
   // 创建订单
@@ -506,6 +526,8 @@ async function adminRoutes(fastify: FastifyInstance) {
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
     .sidebar-link { transition: all 0.3s; }
@@ -617,6 +639,13 @@ async function adminRoutes(fastify: FastifyInstance) {
               <!-- 动态插入文字详情 -->
             </div>
           </div>
+        </div>
+        <div class="card p-6 mb-8">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-semibold text-gray-700">🚴‍♂️ 骑手位置</h3>
+            <div class="text-xs text-gray-500">最后位置更新时间: <span id="riderMapLastUpdated">-</span></div>
+          </div>
+          <div id="riderCards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
         </div>
       </div>
 
@@ -881,6 +910,8 @@ async function adminRoutes(fastify: FastifyInstance) {
   <script>
     let adminToken = localStorage.getItem('adminToken') || '';
     let chartInstance = null;
+    let riderMap = null;
+    let riderMapLayer = null;
 
     // 初始化检查登录
     if (adminToken) {
@@ -991,11 +1022,13 @@ async function adminRoutes(fastify: FastifyInstance) {
         // 渲染图表图例文字
         const legend = document.getElementById('mallLegend');
         legend.innerHTML = data.mallData.map(m => \`
-          <div class=\"flex justify-between items-center text-sm\">\n
-            <span class=\"font-medium text-gray-600\">\${m.source === 'WeChat' ? '微信小程序' : m.source === 'Web' ? 'Web商城' : m.source === 'Panda' ? '熊猫外卖' : '其他'}<\/span>\n
-            <span class=\"text-gray-800 font-bold\">\${m.count} 单 (\${m.percentage}%)<\/span>\n
+          <div class="flex justify-between items-center text-sm">\n
+            <span class="font-medium text-gray-600">\${m.source === 'WeChat' ? '微信小程序' : m.source === 'Web' ? 'Web商城' : m.source === 'Panda' ? '熊猫外卖' : '其他'}<\/span>\n
+            <span class="text-gray-800 font-bold">\${m.count} 单 (\${m.percentage}%)<\/span>\n
           <\/div>
         \`).join('');
+
+        loadRiderLocations();
 
       } catch (e) {
         console.error(e);
@@ -1031,6 +1064,59 @@ async function adminRoutes(fastify: FastifyInstance) {
       });
     }
 
+    function initSingleMap(elId, lat, lon, name, riderId, status) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      const map = L.map(el).setView([lat, lon], 14);
+      const tile = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+        maxZoom: 19, 
+        attribution: '&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors' 
+      }).addTo(map);
+      const marker = L.marker([lat, lon]).addTo(map);
+      marker.bindPopup('<div class="text-sm font-medium">' + (name || riderId) + '</div>' +
+        '<div class="text-xs text-gray-500">ID: ' + riderId + '</div>' +
+        '<div class="text-xs text-gray-500">状态: ' + (status || '-') + '</div>');
+      map.whenReady(() => { map.invalidateSize(); });
+      tile.on('load', () => { map.invalidateSize(); });
+      requestAnimationFrame(() => map.invalidateSize());
+      setTimeout(() => map.invalidateSize(), 100);
+    }
+
+    async function loadRiderLocations() {
+      try {
+        const res = await request('/api/v1/admin/rider-locations');
+        const riders = Array.isArray(res.riders) ? res.riders : [];
+        const container = document.getElementById('riderCards');
+        if (!container) return;
+        if (riders.length === 0) {
+          container.innerHTML = '<div class="card p-6"><div class="text-sm text-gray-500">暂无位置数据</div></div>';
+          return;
+        }
+        function sid(s) { return String(s || '').replace(/[^a-zA-Z0-9_-]/g, ''); }
+        container.innerHTML = riders.map(r => {
+          const t = r.locationUpdatedAt ? new Date(r.locationUpdatedAt) : null;
+          const mapId = 'rmap_' + sid(r.riderId);
+          return '<div class="card p-6">' +
+            '<div class="flex items-center justify-between mb-2">' +
+            '<div class="font-semibold text-gray-700">' + (r.name || r.riderId) + '</div>' +
+            '<div class="text-xs text-gray-500">' + (t ? t.toLocaleString() : '-') + '</div>' +
+            '</div>' +
+            '<div id="' + mapId + '" class="w-full h-56 rounded-lg border border-gray-200"></div>' +
+            '<div class="mt-2 text-xs text-gray-500">ID: ' + r.riderId + '，状态: ' + (r.status || '-') + '</div>' +
+          '</div>';
+        }).join('');
+        requestAnimationFrame(() => {
+          riders.forEach(r => {
+            if (typeof r.latitude === 'number' && typeof r.longitude === 'number') {
+              const mapId = 'rmap_' + sid(r.riderId);
+              setTimeout(() => initSingleMap(mapId, r.latitude, r.longitude, r.name, r.riderId, r.status), 0);
+            }
+          });
+        });
+      } catch (e) {
+        console.error(e);
+      }
+    }
     // 前端热更新：加载当前版本
     async function loadWebUpdate() {
       try {
@@ -1650,7 +1736,6 @@ async function adminRoutes(fastify: FastifyInstance) {
 
     // 登录逻辑
     async function doLogin() {
-      console.log('doLogin called');
       const username = document.getElementById('loginUser').value;
       const password = document.getElementById('loginPass').value;
       const btn = document.getElementById('btnLogin');
@@ -1817,9 +1902,7 @@ async function adminRoutes(fastify: FastifyInstance) {
 
         const data = await res.json();
         const text = data.text || '';
-        
-        console.log('Server OCR Result:', text);
-        
+
         parseAndFill(text);
         
         closeCamera(); 

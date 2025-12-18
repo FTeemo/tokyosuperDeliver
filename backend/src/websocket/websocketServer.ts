@@ -120,7 +120,7 @@ export function setupWebSocketServer(server: HttpServer) {
     ws.on('message', async (data) => {
       try {
         const message = JSON.parse(data.toString());
-        console.log(message)
+        // console.log(message)
         
         switch (message.type) {
           case 'auth':
@@ -301,7 +301,7 @@ export function setupWebSocketServer(server: HttpServer) {
   // 处理骑手位置更新消息
   async function handleRiderLocationUpdate(message: RiderLocationUpdateMessage) {
     const { riderId, latitude, longitude } = message;
-    console.log(riderId, latitude, longitude);
+    // console.log(riderId, latitude, longitude);
     
     try {
       // 更新骑手位置到数据库

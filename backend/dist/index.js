@@ -18,7 +18,7 @@ const websocketServer_1 = require("./websocket/websocketServer");
 const dotenv_1 = __importDefault(require("dotenv"));
 // 加载环境变量
 dotenv_1.default.config();
-const app = (0, fastify_1.default)({ logger: true });
+const app = (0, fastify_1.default)({ logger: { level: 'warn' }, disableRequestLogging: true });
 // 注册CORS插件
 app.register(cors_1.default, {
     origin: true,
